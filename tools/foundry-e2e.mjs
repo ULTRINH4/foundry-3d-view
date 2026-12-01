@@ -310,7 +310,7 @@ check("scene loaded into 3D (walls/tokens/tiles/lights/background)", gmState.wal
 check("Foundry sidebar stays clickable above the overlay", gmState.sidebarOnTop);
 check("Foundry scene controls stay clickable above the overlay", gmState.controlsOnTop);
 check("darkness read from Foundry", Math.abs(gmState.darkness - 0.3) < 0.05, `darkness ${gmState.darkness}`);
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-gm.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-gm.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 
 // Door: update in Foundry -> door swings in 3D
 const doorSwing = await gm.evaluate(async (id) => {
@@ -442,7 +442,7 @@ await gm.mouse.move(pt.x + 2, pt.y + 1);
 await sleep(400);
 const ruler = await gm.evaluate(() => document.querySelector(".f3d-ruler-label")?.textContent ?? "");
 check("hover ruler uses Foundry measurement", /ft/.test(ruler), ruler);
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-ruler.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-ruler.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 pt = await screenOf("cell", { col: 7, row: 7 });
 await gm.mouse.click(pt.x, pt.y);
 await sleep(2500);
@@ -469,7 +469,7 @@ const hudBox = await gm.evaluate((id) => {
 }, ids.tokens.hero);
 check("Token HUD opens at normal size around the standee",
   !!hudBox && hudBox.btn >= 30 && hudBox.left <= hudBox.sx && hudBox.left + hudBox.w >= hudBox.sx + hudBox.sw, JSON.stringify(hudBox));
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-token-hud.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-token-hud.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.evaluate(() => canvas.tokens.hud.close());
 await sleep(300);
 // Right-click an empty square to release (right-click on a token opens Foundry's Token HUD).
@@ -523,7 +523,7 @@ const sims = await gm.evaluate(async () => {
 });
 check("The Sims cutaway is the default: front walls cut, back walls up", sims.mode === "cutaway" && sims.cut > 0 && sims.up > 0 && sims.caps > 0, JSON.stringify(sims));
 check("cutaway follows the camera (turning around swaps front and back walls)", sims.follows);
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-cutaway.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-cutaway.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.locator('.f3d-btn[data-key="cutaway"]').click();
 await sleep(1500);
 check("walls down: every wall lowered, saved to client settings", await gm.evaluate(() => {
@@ -588,7 +588,7 @@ const tv = await gm.evaluate((ids) => {
 }, ids);
 check("GM selecting a token: 3D fog follows that token's vision", tv.tokenVision && tv.fog === 1 && tv.heroRoom === 2 && tv.roomB !== 2, JSON.stringify(tv));
 check("GM selecting a token: tokens it can't see are hidden in 3D", tv.hero && !tv.goblin, JSON.stringify(tv));
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-gm-token-vision.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-gm-token-vision.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.evaluate(() => canvas.tokens.releaseAll());
 await sleep(2500);
 const tv2 = await gm.evaluate((ids) => {
@@ -602,7 +602,7 @@ await gm.evaluate(() => {
   v.resetCamera();
 });
 await sleep(1500);
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-foundry-lighting.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-foundry-lighting.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.evaluate(() => canvas.scene.update({ environment: { darknessLevel: 0.3, globalLight: { enabled: true } } }));
 
 // Wall look: default inherits the map; module settings switch to textures; the Wall config sheet
@@ -624,7 +624,7 @@ await gm.evaluate(() => {
   v.resetCamera({ x: 1000, y: 800 });
 });
 await sleep(1500);
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-walls-texture.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-walls-texture.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 
 await gm.evaluate((id) => canvas.scene.walls.get(id).sheet.render(true), ids.plainWall);
 await gm.waitForSelector('[name="flags.foundry-3d-view.texture"]', { timeout: 15000 }).catch(() => {});
@@ -633,7 +633,7 @@ const fieldInfo = await gm.evaluate(() => {
   return el ? el.tagName.toLowerCase() : null;
 });
 check("Wall config sheet has the 3D texture field", !!fieldInfo, String(fieldInfo));
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-wall-config.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-wall-config.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 if (fieldInfo) {
   await gm.evaluate((src) => {
     const el = document.querySelector('[name="flags.foundry-3d-view.texture"]');
@@ -667,7 +667,7 @@ const libDialog = await gm.evaluate(() => ({
   items: document.querySelectorAll(".f3d-lib-item").length,
   thumbs: [...document.querySelectorAll(".f3d-lib-item img")].filter((i) => i.src.startsWith("data:image")).length,
 }));
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-library.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-library.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.locator('.f3d-lib-item[data-src="f3d:wall/marble"]').click().catch(() => {});
 await sleep(600);
 const picked = await gm.evaluate(() => {
@@ -712,13 +712,13 @@ check("scene theme 'Dungeon': stone walls with relief, reinforced doors, dark sk
   JSON.stringify(themed));
 await gm.evaluate(() => { const v = game.modules.get("foundry-3d-view").api._controller.view; v.setTopDown(false); v.resetCamera({ x: 1000, y: 800 }); });
 await sleep(2000);
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-theme-dungeon.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-theme-dungeon.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 // Foundry weather -> 3D particles
 await gm.evaluate(() => canvas.scene.update({ weather: "rain" }));
 await sleep(2000);
 const rain = await gm.evaluate(() => game.modules.get("foundry-3d-view").api._controller.view.ambience.weatherCount);
 check("scene weather (rain) falls in 3D", rain > 500, String(rain));
-await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-weather-rain.png`) });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-weather-rain.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.evaluate(async () => {
   await canvas.scene.update({ weather: "", "flags.foundry-3d-view.-=style": null });
 });
@@ -812,7 +812,7 @@ const models = await gm.evaluate(async (files) => {
   ]);
   const v = game.modules.get("foundry-3d-view").api._controller.view;
   // Custom models load asynchronously: wait for them (up to ~10 s on a slow headless machine).
-  for (let i = 0; i < 40 && !(v.tiles.get(custom.id)?.mesh && v.tiles.get(builtin.id)?.isModel); i++) await new Promise((ok) => setTimeout(ok, 250));
+  for (let i = 0; i < 40 && !(v.tiles.get(custom.id)?.mesh && v.tiles.get(builtin.id)?.mesh); i++) await new Promise((ok) => setTimeout(ok, 250));
   const a = v.tiles.get(builtin.id), b = v.tiles.get(custom.id);
   const meshes = (e) => { let n = 0; e?.mesh?.traverse((o) => o.isMesh && n++); return n; };
   const out = { builtin: !!a?.isModel && meshes(a) > 0, builtinEntry: !!a, builtinIsModel: !!a?.isModel, builtinMeshes: meshes(a), custom: !!b?.isModel && meshes(b) > 0, file: custom.getFlag("foundry-3d-view", "modelFile"), customEntry: !!b, customMesh: !!b?.mesh };
@@ -820,6 +820,77 @@ const models = await gm.evaluate(async (files) => {
   return out;
 }, exported ?? []);
 check("tile with a built-in 3D model rendered", models.builtin, JSON.stringify(models));
+
+// 3D asset tool (GM): panel of props; a campfire brings its own Foundry light, removed with it
+const assetRes = await gm.evaluate(async () => {
+  const c = game.modules.get("foundry-3d-view").api._controller;
+  document.querySelector('.f3d-btn[data-key="assets"]')?.click();
+  await new Promise((r) => setTimeout(r, 800));
+  const thumbs = [...document.querySelectorAll(".f3d-asset img")].filter((i) => i.src.startsWith("data:image")).length;
+  document.querySelector('.f3d-btn[data-key="assets"]')?.click();
+  const [tile] = await c._placeAssets([{ model: "campfire", col: 20, row: 3, rotation: 0, scale: 1 }]);
+  await new Promise((r) => setTimeout(r, 1500));
+  const light = canvas.scene.lights.find((l) => l.getFlag("foundry-3d-view", "forTile") === tile.id);
+  const rendered = !!c.view.tiles.get(tile.id)?.isModel;
+  await c._transformAsset(tile.id, { rotation: 45, scale: 1.2 });
+  await new Promise((r) => setTimeout(r, 800));
+  const turned = canvas.scene.tiles.get(tile.id)?.rotation === 45 && canvas.scene.tiles.get(tile.id)?.width === Math.round(canvas.dimensions.size * 1.2);
+  await tile.delete();
+  await new Promise((r) => setTimeout(r, 1500));
+  return { thumbs, rendered, light: !!light, flicker: light?.config.animation?.type, turned, lightGone: !canvas.scene.lights.some((l) => l.getFlag("foundry-3d-view", "forTile") === tile.id) };
+});
+check("asset panel with model thumbnails", assetRes.thumbs >= 30, String(assetRes.thumbs));
+check("placing a campfire creates the 3D prop and a flickering Foundry light", assetRes.rendered && assetRes.light && assetRes.flicker === "torch", JSON.stringify(assetRes));
+check("turning / resizing a prop updates its tile; deleting it removes its light", assetRes.turned && assetRes.lightGone, JSON.stringify(assetRes));
+
+// Token base: world setting
+await gm.evaluate(() => game.settings.set("foundry-3d-view", "tokenBase", "stone"));
+await sleep(800);
+check("token base setting: stone pedestal", await gm.evaluate((id) => game.modules.get("foundry-3d-view").api._controller.view.tokens.get(id).base.userData.style === "stone", ids.tokens.hero));
+await gm.evaluate(() => game.settings.set("foundry-3d-view", "tokenBase", "none"));
+await sleep(800);
+check("token base setting: none hides it", await gm.evaluate((id) => !game.modules.get("foundry-3d-view").api._controller.view.tokens.get(id).base.visible, ids.tokens.hero));
+await gm.evaluate(() => game.settings.set("foundry-3d-view", "tokenBase", "disc"));
+await sleep(500);
+
+// Vision modes: darkvision shows the dark room around the token; tremorsense shows a silhouette
+const visionRes = await gm.evaluate(async (ids) => {
+  const v = game.modules.get("foundry-3d-view").api._controller.view;
+  const scene = canvas.scene, hero = scene.tokens.get(ids.tokens.hero);
+  const saved = { darkness: scene.environment?.darknessLevel ?? scene.darkness, sight: hero.sight.toObject?.() ?? { ...hero.sight }, dm: foundry.utils.deepClone(hero._source.detectionModes),
+    lights: scene.lights.map((l) => ({ _id: l.id, hidden: l.hidden })), tokenLights: scene.tokens.map((t) => ({ _id: t.id, "light.dim": t.light.dim, "light.bright": t.light.bright })) };
+  const dm = Array.isArray(hero._source.detectionModes)
+    ? [{ id: "basicSight", enabled: true, range: 30 }, { id: "feelTremor", enabled: true, range: 80 }]
+    : { basicSight: { enabled: true, range: 30 }, feelTremor: { enabled: true, range: 80 } };
+  await hero.update({ sight: { enabled: true, range: 30, visionMode: "darkvision" }, detectionModes: dm });
+  await scene.update({ tokenVision: true, "environment.darknessLevel": 1 });
+  await scene.updateEmbeddedDocuments("AmbientLight", scene.lights.map((l) => ({ _id: l.id, hidden: true })));
+  await scene.updateEmbeddedDocuments("Token", scene.tokens.map((t) => ({ _id: t.id, "light.dim": 0, "light.bright": 0 })));
+  canvas.tokens.get(hero.id).control({ releaseOthers: true });
+  await new Promise((r) => setTimeout(r, 4000));
+  const g = v.grid, cols = g.cols;
+  const hc = Math.floor((hero.x + 50 - g.sceneX) / g.size), hr = Math.floor((hero.y + 50 - g.sceneY) / g.size);
+  const out = {
+    heroCell: v.fogStates?.[hr * cols + hc], near: v.fogStates?.[hr * cols + hc - 2],
+    roomB: v.fogStates?.[5 * cols + 15],
+    goblinDetected: !!v.tokens.get(ids.tokens.goblin)?.detected, goblinShown: v.tokens.get(ids.tokens.goblin)?.group.visible,
+    foundryDetected: !!canvas.tokens.get(ids.tokens.goblin)?.detectionFilter,
+  };
+  canvas.tokens.releaseAll();
+  if (Array.isArray(hero._source.detectionModes)) await hero.update({ sight: saved.sight, detectionModes: saved.dm });
+  else {
+    // v14 keeps detection modes in an object: updating merges, so remove the added sense explicitly
+    await hero.update({ sight: saved.sight, detectionModes: saved.dm });
+    if (!saved.dm?.feelTremor) await hero.update({ "detectionModes.-=feelTremor": null });
+  }
+  await scene.update({ "environment.darknessLevel": saved.darkness ?? 0 });
+  await scene.updateEmbeddedDocuments("AmbientLight", saved.lights);
+  await scene.updateEmbeddedDocuments("Token", saved.tokenLights);
+  await new Promise((r) => setTimeout(r, 2000));
+  return out;
+}, ids);
+check("darkvision in a dark room: the token's surroundings are visible in 3D", visionRes.heroCell === 2 && visionRes.near === 2, JSON.stringify(visionRes));
+check("tremorsense: a token felt through the walls shows as a silhouette (like Foundry's detection filter)", visionRes.foundryDetected && visionRes.goblinDetected && visionRes.goblinShown, JSON.stringify(visionRes));
 check("tile with an exported .glb (custom model) loaded and rendered", models.custom, JSON.stringify(models));
 
 check("GM sees the hidden token as a ghost", await gm.evaluate((id) => {
@@ -875,11 +946,11 @@ check("player: hidden token not shown", !plState.ghost);
 check("player: secret door looks like a wall", plState.secretIsWall);
 check("player: fog states (own room visible, closed room unseen)", plState.heroCellVisible && plState.roomBUnseen);
 check("player: no GM paint tools", plState.noPaintTool);
-await pl.screenshot({ path: join(shots, `foundry-real-${GEN}-player.png`) });
+await pl.screenshot({ path: join(shots, `foundry-real-${GEN}-player.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 
 // Paused game: player actions are refused.
 await gm.evaluate(() => game.togglePause(true, { broadcast: true }));
-await sleep(1000);
+await pl.waitForFunction(() => game.paused, null, { timeout: 8000 }).catch(() => {});
 const pausedRefused = await pl.evaluate(async (ids) => {
   if (!game.paused) return "not paused";
   const c = game.modules.get("foundry-3d-view").api._controller;
@@ -1032,7 +1103,7 @@ const after = await pl.evaluate((ids) => {
   return { roomB: v.fogStates?.[5 * v.grid.cols + 15], goblin: v.tokens.get(ids.tokens.goblin).group.visible, boss: v.tokens.get(ids.tokens.boss).group.visible };
 }, ids);
 check("player: opening the door reveals room B in the fog", after.roomB === 2, JSON.stringify(after));
-await pl.screenshot({ path: join(shots, `foundry-real-${GEN}-player-door.png`) });
+await pl.screenshot({ path: join(shots, `foundry-real-${GEN}-player-door.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 
 // Live sync: the GM closes the door -> the player's 3D door swings back
 await gm.evaluate((id) => canvas.scene.walls.get(id).update({ ds: 0 }), ids.corridorDoor);
@@ -1142,7 +1213,7 @@ if (GEN >= "v14") {
   check("v14 levels: viewing the ground hides the floor above", onGround.viewed === 0 && !onGround.upperFloorVisible && !onGround.archerVisible && !onGround.upperWallShown && onGround.groundWallShown && onGround.heroVisible);
   check("v14 levels: selector starts at the viewed level", onGround.selector === "0", String(onGround.selector));
   check("v14 levels: upper token stands at its level height", Math.abs(onGround.archerY - 2) < 1e-6, String(onGround.archerY));
-  await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-levels-ground.png`) });
+  await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-levels-ground.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 
   // Switch the viewed level in Foundry: the 3D view follows
   await gm.evaluate((lv) => canvas.scene.view({ level: lv.upper }), lv);
@@ -1164,7 +1235,7 @@ if (GEN >= "v14") {
   check("v14 levels: changing the viewed level keeps the 3D view open and follows it", onUpper.open && onUpper.viewed === 1, JSON.stringify(onUpper));
   check("v14 levels: upper level floor, wall and token now shown", onUpper.upperFloorVisible && onUpper.archerVisible && onUpper.upperWallShown);
   check("v14 levels: roof height follows the viewed level", onUpper.roofHeight === 20, String(onUpper.roofHeight));
-  await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-levels-upper.png`) });
+  await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-levels-upper.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 
   // Level edits rebuild the view
   await gm.evaluate((lv) => canvas.scene.levels.get(lv.upper).update({ name: "Balcony 2" }), lv);
@@ -1190,7 +1261,7 @@ if (GEN >= "v14") {
     };
   }, lv);
   check("v14 levels (player): token on another level has no placeable and stays hidden", plLv.viewedLevel && !plLv.archerPlaceable && !plLv.archerVisible && plLv.heroVisible, JSON.stringify(plLv));
-  await pl.screenshot({ path: join(shots, `foundry-real-${GEN}-levels-player.png`) });
+  await pl.screenshot({ path: join(shots, `foundry-real-${GEN}-levels-player.png`) }).catch((e) => console.log("screenshot failed:", e.message));
   await pl.evaluate(() => game.modules.get("foundry-3d-view").api.close());
   await gm.evaluate(() => game.modules.get("foundry-3d-view").api.close());
 }

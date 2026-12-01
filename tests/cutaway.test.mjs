@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { makeGrid } from "../scripts/core/coords.mjs";
-import { indoorMap, wallCutDecision, occludingWalls, normalizeCutMode } from "../scripts/core/cutaway.mjs";
+import { indoorMap, roomMap, wallCutDecision, occludingWalls, normalizeCutMode } from "../scripts/core/cutaway.mjs";
 
 const grid = makeGrid({ size: 100, sceneX: 0, sceneY: 0, sceneWidth: 1000, sceneHeight: 1000, distance: 5 });
 const K = (c, r) => r * grid.cols + c;
@@ -23,9 +23,19 @@ describe("indoor map", () => {
     const m = indoorMap([north, west, east, { c: [200, 600, 400, 600] }], grid);
     expect(m[K(3, 3)]).toBe(0);
   });
-  it("walls along the scene edge enclose everything", () => {
-    const m = indoorMap([{ c: [0, 0, 1000, 0] }, { c: [1000, 0, 1000, 1000] }, { c: [1000, 1000, 0, 1000] }, { c: [0, 1000, 0, 0] }], grid);
-    expect(m.every((v) => v === 1)).toBe(true);
+  it("walls along the scene edge don't turn the yard into a room", () => {
+    const border = [{ c: [0, 0, 1000, 0] }, { c: [1000, 0, 1000, 1000] }, { c: [1000, 1000, 0, 1000] }, { c: [0, 1000, 0, 0] }];
+    const m = indoorMap([...border, ...room], grid);
+    expect(m[K(0, 0)]).toBe(0); // the yard
+    expect(m[K(3, 3)]).toBe(1); // the house
+  });
+  it("rooms get their own ids", () => {
+    const two = [...room, { c: [200, 600, 200, 900] }, { c: [600, 600, 600, 900] }, { c: [200, 900, 600, 900] }];
+    const r = roomMap(two, grid);
+    expect(r[K(3, 3)]).toBeGreaterThan(0);
+    expect(r[K(3, 7)]).toBeGreaterThan(0);
+    expect(r[K(3, 3)]).not.toBe(r[K(3, 7)]);
+    expect(r[K(0, 0)]).toBe(0);
   });
 });
 
@@ -51,13 +61,18 @@ describe("which walls are cut", () => {
   it("edge-on walls keep their previous state (null)", () => {
     expect(wallCutDecision(east.c, { x: 600, y: 50000 }, m, grid)).toBeNull();
   });
-  it("an inner wall in front of the room behind it is cut", () => {
+  it("inner walls only sink in front of the room in focus", () => {
     const two = [...room, { c: [200, 600, 200, 900] }, { c: [600, 600, 600, 900] }, { c: [200, 900, 600, 900] }];
-    const m2 = indoorMap(two, grid);
-    // Camera to the north: the shared wall (y=600) hides the southern room -> cut
-    expect(wallCutDecision(south.c, { x: 400, y: -5000 }, m2, grid)).toBe(true);
-    // ...and the far wall of the southern room stays up
-    expect(wallCutDecision([200, 900, 600, 900], { x: 400, y: -5000 }, m2, grid)).toBe(false);
+    const r = roomMap(two, grid);
+    const north = { x: 400, y: -5000 };
+    const southRoom = r[K(3, 7)], northRoom = r[K(3, 3)];
+    // The shared wall (y=600) hides the southern room from a camera to the north:
+    // up while we look at the northern room, down when the southern room is in focus.
+    expect(wallCutDecision(south.c, north, r, grid, { focusRooms: new Set([northRoom]) })).toBe(false);
+    expect(wallCutDecision(south.c, north, r, grid, { focusRooms: new Set([southRoom]) })).toBe(true);
+    // Outer front walls sink whatever the focus; the far wall of the southern room stays up
+    expect(wallCutDecision([200, 200, 600, 200], north, r, grid, { focusRooms: new Set() })).toBe(true);
+    expect(wallCutDecision([200, 900, 600, 900], north, r, grid, { focusRooms: new Set([southRoom]) })).toBe(false);
   });
 });
 

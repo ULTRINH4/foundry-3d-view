@@ -22,6 +22,7 @@ const BRUSHES = [1, 3, 5];
  * @param {(settings:object)=>void} [o.onViewSettings]  persist cutaway/roofs toggles
  * @param {{cutMode?:string, cutaway?:boolean, showRoofs?:boolean}} [o.initial]
  * @param {()=>{x:number,y:number}|null} [o.getFocus]
+ * @param {()=>boolean} [o.onToggleAssets]  GM asset panel (returns whether it is open now)
  * @param {()=>void} [o.onToggleMove]   toolbar Move button (move mode for the selected token)
  * @param {()=>void} [o.onClose]
  * @param {(msg:string)=>Promise<boolean>} [o.confirm]
@@ -175,7 +176,10 @@ export function createHud(root, o) {
     const undoBtn = button("fa-solid fa-rotate-left", t("F3D.HUD.Undo"), undo);
     undoBtn.dataset.key = "undo";
     undoBtn.disabled = true;
+    const assetsBtn = o.onToggleAssets ? button("fa-solid fa-tree", t("F3D.HUD.Assets"), (b) => b.classList.toggle("active", !!o.onToggleAssets())) : null;
+    if (assetsBtn) assetsBtn.dataset.key = "assets";
     paintGroup.append(
+      ...(assetsBtn ? [assetsBtn] : []),
       paintBtn,
       stepLabel,
       brushBtn,

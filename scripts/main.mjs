@@ -76,6 +76,26 @@ Hooks.once("init", () => {
     range: { min: 0.25, max: 4, step: 0.25 },
     onChange: restyle,
   });
+  // Token bases (world defaults; each token can override in its Token config)
+  game.settings.register(MODULE_ID, "tokenBase", {
+    name: "F3D.Settings.TokenBase.Name",
+    hint: "F3D.Settings.TokenBase.Hint",
+    scope: "world",
+    config: true,
+    type: String,
+    choices: Object.fromEntries(["disc", "ring", "stone", "wood", "shadow", "none"].map((k) => [k, `F3D.TokenBase.${k}`])),
+    default: "disc",
+    onChange: (v) => controller.view?.setTokenBase({ style: v }),
+  });
+  game.settings.register(MODULE_ID, "tokenBaseColor", {
+    name: "F3D.Settings.TokenBaseColor.Name",
+    hint: "F3D.Settings.TokenBaseColor.Hint",
+    scope: "world",
+    config: true,
+    type: String,
+    default: "",
+    onChange: (v) => controller.view?.setTokenBase({ color: v }),
+  });
   // Ambience (per client, for performance)
   for (const [key, def] of [["wallShading", true], ["lightFlicker", true], ["weather3d", true], ["dust3d", true]]) {
     game.settings.register(MODULE_ID, key, {
@@ -345,6 +365,13 @@ Hooks.on("renderWallConfig", (app, html) => injectWallConfig(app, html));
 Hooks.once("ready", () => installLibraryButtons());
 Hooks.on("renderSettingsConfig", (app, html) => injectSettingsButtons(html));
 Hooks.on("renderSceneConfig", (app, html) => injectSceneConfig(app, html));
+// A prop placed with the 3D asset tool can bring its own light: remove it with the prop.
+Hooks.on("deleteTile", (doc) => {
+  const gm = game.users?.activeGM;
+  if (!game.user.isGM || (gm && !gm.isSelf)) return;
+  const ids = (doc.parent?.lights ?? []).filter((l) => l.getFlag?.(MODULE_ID, "forTile") === doc.id).map((l) => l.id);
+  if (ids.length) doc.parent.deleteEmbeddedDocuments("AmbientLight", ids);
+});
 // Directional / animated sprite sheet fields in the Token configuration sheets.
 Hooks.on("renderTokenConfig", (app, html) => injectTokenConfig(app, html));
 Hooks.on("renderPrototypeTokenConfig", (app, html) => injectTokenConfig(app, html));

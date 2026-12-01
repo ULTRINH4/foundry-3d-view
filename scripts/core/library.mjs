@@ -96,6 +96,17 @@ export function resolveSceneStyle(world, scene = {}) {
   return out;
 }
 
+/** Token base styles under the standee. */
+export const TOKEN_BASES = ["disc", "ring", "stone", "wood", "shadow", "none"];
+
+/** Base style and colour for a token: its own picks, else the world's, else disc / disposition. */
+export function tokenBaseFor(token, world = {}, dispositionColor = 0xd4ac0d) {
+  const style = TOKEN_BASES.includes(token?.baseStyle) ? token.baseStyle : TOKEN_BASES.includes(world.style) ? world.style : "disc";
+  const hex = (v) => (typeof v === "string" && /^#?[0-9a-f]{6}$/i.test(v.trim()) ? parseInt(v.trim().replace("#", ""), 16) : null);
+  const color = hex(token?.baseColor) ?? hex(world.color) ?? dispositionColor;
+  return { style, color };
+}
+
 /** Foundry scene weather ids we draw in 3D, and how. */
 export const WEATHER = Object.freeze({
   rain: { kind: "rain", count: 1400, speed: 9 },

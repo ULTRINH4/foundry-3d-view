@@ -20,6 +20,7 @@ import { reachable, attackRing, wallBlocker, diagonalCostFor } from "../scripts/
 import { gridSquares, DIAGONALS, formatDistance } from "../scripts/core/scene-extras.mjs";
 import { canvasToWorld, canvasToCell, tokenCenter } from "../scripts/core/coords.mjs";
 import { resolveSceneStyle, LIBRARY } from "../scripts/core/library.mjs";
+import { createAssetTool, placements } from "../scripts/ui/assets.mjs";
 
 const params = new URLSearchParams(location.search);
 const [json, lang] = await Promise.all([
@@ -207,12 +208,48 @@ const hud = createHud(overlay, {
   getWalls: () => model.walls.filter((w) => (w.levelIndex ?? 0) === 0),
   onHeightsChanged: (h) => (model.heights = h),
   onToggleMove: () => interaction?.toggleMoveMode(),
+  onToggleAssets: () => assets?.toggle(),
+});
+
+// GM asset tool: props become tiles of the dev scene
+let assetCount = 0;
+const assetTemplate = model.tiles.find((tl) => tl.model);
+const assets = createAssetTool(overlay, view, {
+  t,
+  isBusy: () => hud.state.painting,
+  onPlace: (items) => {
+    for (const it of items) {
+      const size = model.grid.size * it.scale;
+      const tile = { ...assetTemplate, id: `asset${++assetCount}`, x: model.grid.sceneX + (it.col + 0.5) * model.grid.size - size / 2,
+        y: model.grid.sceneY + (it.row + 0.5) * model.grid.size - size / 2, width: size, height: size, rotation: it.rotation, model: it.model };
+      model.tiles.push(tile);
+      view.upsertTile(tile);
+    }
+  },
+  onTransform: (id, change) => {
+    const tile = model.tiles.find((tl) => tl.id === id);
+    if (!tile) return;
+    if (change.rotation !== undefined) tile.rotation = change.rotation;
+    if (change.scale !== undefined) {
+      const size = model.grid.size * change.scale, cx = tile.x + tile.width / 2, cy = tile.y + tile.height / 2;
+      Object.assign(tile, { x: cx - size / 2, y: cy - size / 2, width: size, height: size });
+    }
+    view.upsertTile(tile);
+  },
+  onDelete: (id) => {
+    model.tiles.splice(model.tiles.findIndex((tl) => tl.id === id), 1);
+    view.removeTile(id);
+  },
+  getTile: (id) => {
+    const tile = model.tiles.find((tl) => tl.id === id);
+    return tile ? { rotation: tile.rotation, scale: tile.width / model.grid.size } : null;
+  },
 });
 
 // eslint-disable-next-line prefer-const
 let interaction = null;
 interaction = createInteraction(view, {
-  isBusy: () => hud.state.painting,
+  isBusy: () => hud.state.painting || !!assets.placing,
   getControlled: () => [...controlled],
   canControl: (id) => !playerView || isFriendly(model.tokens.find((tk) => tk.id === id)),
   onSelectToken: (id, additive) => {
@@ -276,7 +313,7 @@ document.getElementById("dev-dark").addEventListener("click", () => {
   refreshVisibility();
 });
 
-window.__f3d = { view, model, hud, interaction, controlled };
+window.__f3d = { view, model, hud, interaction, controlled, assets };
 
 /* --- self test ------------------------------------------------------------------------------- */
 if (params.has("selftest")) {
@@ -638,6 +675,58 @@ async function runSelfTest() {
     view.setWallStyle({ wallMode: "map", wallTexture: "gen:brick", doorTexture: "", windowTexture: "", glassTexture: "" });
     r.ambienceShaderErrors = view.renderer.info.programs?.filter((p) => p.diagnostics && !p.diagnostics.runnable).length ?? 0;
     r.ambienceShadersOk = r.ambienceShaderErrors === 0;
+    // token bases: every style builds; "none" hides it; a token's own pick beats the world's
+    const hero = view.tokens.get("hero");
+    const styles = ["ring", "stone", "wood", "shadow", "none", "disc"].map((style) => {
+      view.setTokenBase({ style });
+      return hero.base.userData.style === style && hero.base.visible === (style !== "none");
+    });
+    r.tokenBaseStyles = styles.every(Boolean);
+    view.setTokenBase({ color: "#ff0000" });
+    r.tokenBaseColor = hero.base.material.color.getHex() === 0xff0000;
+    view.setTokenBase({ color: "" });
+    const heroData = model.tokens.find((tk) => tk.id === "hero");
+    await view.upsertToken({ ...heroData, baseStyle: "stone" });
+    r.tokenBaseOverride = view.tokens.get("hero").base.userData.style === "stone" && view.tokens.get("goblin").base.userData.style === "disc";
+    await view.upsertToken({ ...heroData });
+  }
+
+  // 8i. a token perceived only by a special sense (tremorsense...): silhouette with an outline
+  view.setTokenDetected("goblin", true);
+  const gob = view.tokens.get("goblin");
+  r.detectedSilhouette = gob.outline?.visible && gob.card.material.color.getHex() === 0x1a1a1a;
+  view.setTokenDetected("goblin", false);
+  r.detectedRestores = !gob.outline.visible && gob.card.material.color.getHex() === 0xffffff;
+
+  // 8h. 3D assets: panel with thumbnails, place, scatter, select + turn / resize / delete
+  {
+    hud.button("assets").click();
+    const panel = document.querySelector(".f3d-assets");
+    r.assetPanelOpens = !!panel && !panel.hidden && panel.querySelectorAll(".f3d-asset").length >= 30;
+    r.assetThumbnails = [...panel.querySelectorAll(".f3d-asset img")].filter((i) => i.src.startsWith("data:image")).length >= 30;
+    const before = model.tiles.length;
+    panel.querySelector('.f3d-asset[data-model="campfire"]').click();
+    r.assetPlacingMode = assets.placing === "campfire" && interaction && true;
+    assets.placeAt({ col: 20, row: 3 });
+    await new Promise((ok) => setTimeout(ok, 30));
+    const placed = model.tiles[model.tiles.length - 1];
+    r.assetPlaced = model.tiles.length === before + 1 && placed.model === "campfire" && view.tiles.get(placed.id)?.isModel;
+    const sc = placements("tree", { col: 10, row: 10 }, true, (() => { let i = 0; return () => [0.1, 0.9, 0.5, 0.3, 0.7, 0.2, 0.6, 0.4, 0.8][i++ % 9]; })());
+    r.assetScatter = sc.length >= 3 && new Set(sc.map((p) => p.col + "," + p.row)).size === sc.length && sc.every((p) => Math.abs(p.col - 10) <= 1 && Math.abs(p.row - 10) <= 1);
+    r.assetNatureVariation = sc.some((p) => p.rotation !== 0) && sc.every((p) => p.scale >= 0.85 && p.scale <= 1.15) && placements("crate", { col: 1, row: 1 })[0].rotation === 0;
+    assets.setPlacing(null);
+    assets.select(placed.id);
+    const key = (code, k = code) => window.dispatchEvent(new KeyboardEvent("keydown", { code, key: k, bubbles: true }));
+    key("KeyR");
+    key("NumpadAdd", "+");
+    await new Promise((ok) => setTimeout(ok, 30));
+    const t2 = model.tiles.find((tl) => tl.id === placed.id);
+    r.assetTurnAndResize = t2.rotation === 45 && Math.abs(t2.width / model.grid.size - 1.1) < 0.01 && !!view._tileBox;
+    key("Delete");
+    await new Promise((ok) => setTimeout(ok, 30));
+    r.assetDeleted = !model.tiles.some((tl) => tl.id === placed.id) && !view.tiles.has(placed.id) && !view._tileBox;
+    hud.button("assets").click();
+    r.assetPanelCloses = panel.hidden && !assets.placing;
   }
 
   // 9. player view: fog + vision

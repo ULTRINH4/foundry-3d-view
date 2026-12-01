@@ -43,6 +43,9 @@ export function tokenData(doc) {
     rotation: Number(doc.rotation) || 0,
     // Optional directional / animated sprite sheet (Token config, Foundry 3D View fields).
     sheet: sheetData(doc.flags?.[MODULE_ID]?.sheet),
+    // Optional base under the standee (Token config): style and colour.
+    baseStyle: doc.flags?.[MODULE_ID]?.baseStyle || null,
+    baseColor: doc.flags?.[MODULE_ID]?.baseColor || null,
   };
 }
 

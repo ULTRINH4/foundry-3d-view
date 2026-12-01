@@ -15,6 +15,8 @@ import { cellCenter, tokenCenter } from "../core/coords.mjs";
 import { View3D } from "../render/view3d.mjs";
 import { createHud } from "../ui/hud.mjs";
 import { createInteraction } from "../ui/interact.mjs";
+import { createAssetTool } from "../ui/assets.mjs";
+import { MODEL_LIGHTS } from "../render/models.mjs";
 import { EffectsBridge } from "./effects-bridge.mjs";
 import { FoundryLightSampler } from "./light-sampler.mjs";
 import { resolveSceneStyle } from "../core/library.mjs";
@@ -94,6 +96,8 @@ export class Tactics3DController {
       spriteFacing: game.settings.get(MODULE_ID, "spriteFacing"),
       ...wallStyle(),
       ...ambienceSettings(),
+      tokenBase: game.settings.get(MODULE_ID, "tokenBase"),
+      tokenBaseColor: game.settings.get(MODULE_ID, "tokenBaseColor"),
       resolveSrc,
     });
     await this._loadScene();
@@ -115,6 +119,21 @@ export class Tactics3DController {
 
   _buildHud() {
     this.hud?.destroy();
+    this.assets?.destroy();
+    this.assets = null;
+    if (game.user.isGM) {
+      this.assets = createAssetTool(this.overlay, this.view, {
+        t,
+        isBusy: () => !!this.hud?.state.painting,
+        onPlace: (items) => this._placeAssets(items),
+        onTransform: (id, change) => this._transformAsset(id, change),
+        onDelete: (id) => canvas.scene.tiles.get(id)?.delete(),
+        getTile: (id) => {
+          const d = canvas.scene.tiles.get(id);
+          return d ? { rotation: Number(d.rotation) || 0, scale: (Number(d.width) || canvas.dimensions.size) / canvas.dimensions.size } : null;
+        },
+      });
+    }
     const distance = canvas.dimensions.distance ?? canvas.scene.grid.distance;
     this.hud = createHud(this.overlay, {
       view: this.view,
@@ -140,6 +159,7 @@ export class Tactics3DController {
       getFocus: () => this._focusPoint(),
       onHeightsChanged: (h) => this._queueSaveHeights(h),
       onClose: () => this.close(),
+      onToggleAssets: game.user.isGM ? () => this.assets?.toggle() : undefined,
       onToggleMove: () => this.interaction?.toggleMoveMode(),
       confirm: (msg) => confirmDialog(msg),
     });
@@ -149,7 +169,7 @@ export class Tactics3DController {
   _buildInteraction() {
     this.interaction?.destroy();
     this.interaction = createInteraction(this.view, {
-      isBusy: () => !!this.hud?.state.painting,
+      isBusy: () => !!this.hud?.state.painting || !!this.assets?.placing,
       getControlled: () => (canvas.tokens?.controlled ?? []).map((p) => p.document.id),
       canControl: (id) => {
         const p = canvas.tokens?.get(id);
@@ -256,6 +276,8 @@ export class Tactics3DController {
       this._patchedHUD = null;
     }
     this.interaction?.destroy();
+    this.assets?.destroy();
+    this.assets = null;
     this.hud?.destroy();
     this.view?.dispose();
     this.overlay?.remove();
@@ -358,6 +380,55 @@ export class Tactics3DController {
       }
       if (tok.controlled) this.interaction?.refresh();
     }, 300));
+  }
+
+  /**
+   * Place 3D props from the asset tool: one tile per prop, centred on its square, sized and turned
+   * as asked. Props that give light (campfire, torch, lamppost) also get a Foundry light, tied to
+   * the tile so it goes away with it.
+   */
+  async _placeAssets(items) {
+    const g = canvas.dimensions, grid = this.view.grid;
+    const data = items.map((it) => {
+      const size = Math.round(g.size * it.scale);
+      const cx = grid.sceneX + (it.col + 0.5) * g.size, cy = grid.sceneY + (it.row + 0.5) * g.size;
+      return {
+        x: Math.round(cx - size / 2), y: Math.round(cy - size / 2), width: size, height: size, rotation: it.rotation,
+        ...(canvas.level?.id ? { levels: [canvas.level.id] } : {}),
+        flags: { [MODULE_ID]: { model: it.model } },
+      };
+    });
+    const tiles = await canvas.scene.createEmbeddedDocuments("Tile", data);
+    const lights = [];
+    for (const tile of tiles) {
+      const L = MODEL_LIGHTS[tile.getFlag(MODULE_ID, "model")];
+      if (!L) continue;
+      lights.push({
+        x: tile.x + tile.width / 2, y: tile.y + tile.height / 2,
+        ...(canvas.level?.id ? { levels: [canvas.level.id] } : {}),
+        config: {
+          dim: L.dim * g.distance, bright: L.bright * g.distance, color: L.color, alpha: 0.5,
+          animation: L.animation ? { type: L.animation, speed: 5, intensity: 5 } : { type: null },
+        },
+        flags: { [MODULE_ID]: { forTile: tile.id } },
+      });
+    }
+    if (lights.length) await canvas.scene.createEmbeddedDocuments("AmbientLight", lights);
+    return tiles;
+  }
+
+  /** Turn or resize a placed prop around its centre. */
+  async _transformAsset(id, { rotation, scale } = {}) {
+    const d = canvas.scene.tiles.get(id);
+    if (!d) return;
+    const u = {};
+    if (rotation !== undefined) u.rotation = rotation;
+    if (scale !== undefined) {
+      const size = Math.round(canvas.dimensions.size * scale);
+      const cx = d.x + d.width / 2, cy = d.y + d.height / 2;
+      Object.assign(u, { x: Math.round(cx - size / 2), y: Math.round(cy - size / 2), width: size, height: size });
+    }
+    await d.update(u);
   }
 
   /** Key of the current combat turn when this token is in the combat, else null. */
@@ -659,14 +730,18 @@ export class Tactics3DController {
       const placeable = canvas.tokens.get(doc.id);
       if (isGM) {
         // A GM looking through a selected token sees what that token sees (like the 2D canvas).
-        const seen = !gmLooksThroughTokens() || (placeable ? (placeable.isVisible ?? placeable.visible) : false);
+        const looking = gmLooksThroughTokens();
+        const seen = !looking || (placeable ? (placeable.isVisible ?? placeable.visible) : false);
         this.view.setTokenVisibility(doc.id, !!seen, doc.hidden);
+        this.view.setTokenDetected(doc.id, looking && !!seen && !!placeable?.detectionFilter);
         continue;
       }
       // v14 only creates placeables for the viewed level: no placeable means another level, which
       // a player must not see (falling back to !hidden would leak tokens from other floors).
       const visible = placeable ? (placeable.isVisible ?? placeable.visible) : false;
       this.view.setTokenVisibility(doc.id, !!visible && !doc.hidden, false);
+      // Perceived only through a special sense (tremorsense, blindsight...): a silhouette.
+      this.view.setTokenDetected(doc.id, !!visible && !!placeable?.detectionFilter);
     }
   }
 

@@ -16,8 +16,8 @@ import { buildTerrainArrays, buildGridLines } from "../core/terrain.mjs";
 import { unlitBrightness } from "../core/lighting.mjs";
 import { createBuiltinModel, isCustomModel, loadCustomModel } from "./models.mjs";
 import { FOG } from "../core/vision.mjs";
-import { CUT_MODES, normalizeCutMode, indoorMap, wallCutDecision, occludingWalls } from "../core/cutaway.mjs";
-import { isLibrarySrc, libraryEntry, flickerFactor } from "../core/library.mjs";
+import { CUT_MODES, normalizeCutMode, roomMap, wallCutDecision, occludingWalls } from "../core/cutaway.mjs";
+import { isLibrarySrc, libraryEntry, flickerFactor, tokenBaseFor } from "../core/library.mjs";
 import { drawLibraryTexture } from "./texture-library.mjs";
 import { Ambience } from "./ambience.mjs";
 import {
@@ -32,6 +32,8 @@ const DEFAULTS = {
   wallThickness: 0.12,
   showGrid: true,
   isGM: false,
+  tokenBase: "disc", // base under standees: disc, ring, stone, wood, shadow, none
+  tokenBaseColor: "", // "" = the token's disposition colour, or "#rrggbb"
   wallShading: true, // darker band at the base of walls (cheap ambient occlusion)
   lightFlicker: true, // lights animated as torches/flames in Foundry flicker in 3D too
   weather3d: true, // Foundry scene weather as 3D particles
@@ -440,7 +442,8 @@ export class View3D {
     }
     this.wallBatches.clear();
     for (const [key, m] of this.wallMaterials) {
-      if (key.startsWith("tex:")) m.map?.dispose?.(); // "map" shares the background texture
+      if (key !== "map") m.map?.dispose?.(); // "map" shares the background texture; others are clones
+      m.normalMap?.dispose?.();
       m.dispose();
     }
     this.wallMaterials.clear();
@@ -1180,16 +1183,30 @@ export class View3D {
         if (!byLevel.has(lv)) byLevel.set(lv, []);
         byLevel.get(lv).push(w.data);
       }
-      this._indoor = new Map([...byLevel].map(([lv, list]) => [lv, indoorMap(list, this.grid)]));
+      this._indoor = new Map([...byLevel].map(([lv, list]) => [lv, roomMap(list, this.grid)]));
     }
     const camCanvas = worldToCanvas(this.grid, cam.x, cam.z);
+    // Rooms in focus (their inner walls may sink): where the selected tokens stand, else the
+    // room at the centre of the view.
+    const focusPts = [];
+    for (const [, t] of this.tokens) if (t.ring.visible && t.group.visible) focusPts.push(worldToCanvas(this.grid, t.group.position.x, t.group.position.z));
+    if (!focusPts.length) focusPts.push(worldToCanvas(this.grid, this.controls.target.x, this.controls.target.z));
+    const focusByLevel = new Map();
+    for (const [lv, rooms] of this._indoor) {
+      const set = new Set();
+      for (const p of focusPts) {
+        const col = Math.floor((p.x - this.grid.sceneX) / this.grid.size), row = Math.floor((p.y - this.grid.sceneY) / this.grid.size);
+        if (col >= 0 && row >= 0 && col < this.grid.cols && row < this.grid.rows && rooms[row * this.grid.cols + col] > 0) set.add(rooms[row * this.grid.cols + col]);
+      }
+      focusByLevel.set(lv, set);
+    }
     const prev = this._cutSet ?? new Set();
     const next = new Set();
     const segs = [];
     for (const [id, w] of this.walls) {
       if (!this._levelVisible(w.data.levelIndex)) continue;
-      const indoor = this._indoor.get(w.data.levelIndex ?? 0);
-      const d = indoor ? wallCutDecision(w.data.c, camCanvas, indoor, this.grid) : false;
+      const rooms = this._indoor.get(w.data.levelIndex ?? 0);
+      const d = rooms ? wallCutDecision(w.data.c, camCanvas, rooms, this.grid, { focusRooms: focusByLevel.get(w.data.levelIndex ?? 0) }) : false;
       if (d === true || (d === null && prev.has(id))) next.add(id);
       if (w.box) {
         const hx = (Math.cos(w.box.angle) * w.box.length) / 2, hz = (-Math.sin(w.box.angle) * w.box.length) / 2;
@@ -1250,10 +1267,86 @@ export class View3D {
     const artKey = (d) => `${d?.src}|${d?.sheet ? JSON.stringify(d.sheet) : ""}`;
     const srcChanged = artKey(entry.data) !== artKey(t) || !entry.textureApplied;
     entry.data = t;
+    this._ensureBase(entry);
     entry.levelHidden = !this._levelVisible(t.levelIndex);
     this._applyTokenVisible(entry);
     this._placeToken(entry, snap);
     if (srcChanged) await this._applyTokenTexture(entry);
+  }
+
+  /** The base under a standee, rebuilt when its style or colour changes. */
+  _ensureBase(entry) {
+    const t = entry.data;
+    const disp = DISPOSITION_COLORS[String(t.disposition ?? 0)] ?? 0xd4ac0d;
+    const { style, color } = tokenBaseFor(t, { style: this.options.tokenBase, color: this.options.tokenBaseColor }, disp);
+    const key = `${style}|${color}`;
+    if (entry.base && entry.baseKey === key) return;
+    const opacity = entry.base?.material.opacity ?? 1;
+    if (entry.base) {
+      entry.base.removeFromParent();
+      entry.base.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    }
+    entry.base = this._makeBase(style, color, t.id);
+    entry.base.traverse((o) => o.isMesh && (o.material.opacity = opacity));
+    entry.baseKey = key;
+    entry.group.add(entry.base);
+    const r = Math.max(t.width, t.height) * 0.45;
+    entry.base?.scale.set(r / 0.45, 1, r / 0.45);
+  }
+
+  /** Base meshes, all sized for a radius of 0.45 (scaled to the token's footprint). */
+  _makeBase(style, color, tokenId) {
+    const lit = (o) => this._fogged(new THREE.MeshLambertMaterial({ transparent: true, ...o }));
+    let base;
+    if (style === "ring") {
+      const geo = new THREE.RingGeometry(0.36, 0.45, 40);
+      geo.rotateX(-Math.PI / 2);
+      base = new THREE.Mesh(geo, lit({ color, side: THREE.DoubleSide }));
+      base.position.y = 0.02;
+    } else if (style === "stone" || style === "wood") {
+      const src = style === "stone" ? "f3d:wall/stone-blocks" : "f3d:wall/planks";
+      base = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.47, 0.14, 32), lit({ color: 0xffffff }));
+      base.position.y = 0.07;
+      this.loadTexture(src).then((tex) => {
+        base.material.map = tex;
+        const n = this.libraryNormals.get(src);
+        if (n) base.material.normalMap = n;
+        base.material.needsUpdate = true;
+      });
+      // A thin band in the token's colour on the top edge, so sides stay readable
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.025, 6, 40), lit({ color }));
+      band.rotation.x = Math.PI / 2;
+      band.position.y = 0.07;
+      band.userData.tokenId = tokenId;
+      base.add(band);
+    } else if (style === "shadow") {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d");
+      const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      r.addColorStop(0, "rgba(0,0,0,0.6)");
+      r.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = r;
+      g.fillRect(0, 0, 64, 64);
+      const geo = new THREE.PlaneGeometry(1.1, 1.1);
+      geo.rotateX(-Math.PI / 2);
+      base = new THREE.Mesh(geo, this._fogged(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })));
+      base.position.y = 0.015;
+    } else {
+      base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.06, 32), lit({ color }));
+      base.position.y = 0.03;
+      if (style === "none") base.visible = false;
+    }
+    base.userData.tokenId = tokenId;
+    base.userData.style = style;
+    return base;
+  }
+
+  /** World defaults for token bases (style, colour) — rebuilds every base. */
+  setTokenBase({ style, color } = {}) {
+    if (style !== undefined) this.options.tokenBase = style;
+    if (color !== undefined) this.options.tokenBaseColor = color || "";
+    for (const [, entry] of this.tokens) this._ensureBase(entry);
   }
 
   _createStandee(t) {
@@ -1268,20 +1361,13 @@ export class View3D {
     card.userData.tokenId = t.id;
     pivot.add(card);
     yaw.add(pivot);
-    const color = DISPOSITION_COLORS[String(t.disposition ?? 0)] ?? 0xd4ac0d;
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.42, 0.45, 0.06, 32),
-      this._fogged(new THREE.MeshLambertMaterial({ color, transparent: true })),
-    );
-    base.position.y = 0.03;
-    base.userData.tokenId = t.id;
     const ring = new THREE.Mesh(this.ringGeometry, this.materials.ring);
     ring.position.y = 0.075;
     ring.visible = false;
-    group.add(base, ring, yaw);
+    group.add(ring, yaw);
     this.tokenGroup.add(group);
     return {
-      data: t, group, yaw, pivot, card, base, ring, target: new THREE.Vector3(),
+      data: t, group, yaw, pivot, card, base: null, ring, target: new THREE.Vector3(),
       allowed: !this.options.startHidden, levelHidden: false, textureApplied: false,
     };
   }
@@ -1309,7 +1395,8 @@ export class View3D {
       entry.phase = Math.random() * 10; // tokens don't animate in lockstep
     }
     entry.card.material.map = tex;
-    entry.card.material.color.set(tex ? 0xffffff : 0x999999);
+    entry.card.material.color.set(entry.detected ? 0x1a1a1a : tex ? 0xffffff : 0x999999);
+    if (entry.outline) entry.outline.material.map = tex;
     this._updatePortrait(entry, entry.data.sheet ? null : tex);
     entry.card.material.needsUpdate = true;
     entry.textureApplied = true;
@@ -1325,6 +1412,7 @@ export class View3D {
     const w = t.width * t.scaleX;
     entry.card.scale.set(w * (t.mirrorX ? -1 : 1), w * aspect * (t.scaleY / t.scaleX), 1);
     entry.card.position.y = 0.06;
+    this._syncOutline(entry);
     const r = Math.max(t.width, t.height) * 0.45;
     entry.base.scale.set(r / 0.45, 1, r / 0.45);
     entry.ring.scale.set(r / 0.45, 1, r / 0.45);
@@ -1449,8 +1537,49 @@ export class View3D {
     entry.allowed = !!visible;
     const opacity = ghost ? 0.45 : 1;
     entry.card.material.opacity = opacity;
-    entry.base.material.opacity = opacity;
+    entry.base?.traverse((o) => o.isMesh && (o.material.opacity = opacity));
     this._applyTokenVisible(entry);
+  }
+
+  /**
+   * A token perceived only through a special sense (Foundry's detection modes: tremorsense,
+   * blindsight, sense invisibility...): a dark silhouette with a glowing outline, like Foundry's
+   * detection filter, instead of the full picture.
+   */
+  setTokenDetected(id, detected) {
+    const entry = this.tokens.get(id);
+    if (!entry || !!entry.detected === !!detected) return;
+    entry.detected = !!detected;
+    const card = entry.card;
+    if (detected) {
+      if (!entry.outline) {
+        entry.outline = new THREE.Mesh(card.geometry, new THREE.MeshBasicMaterial({
+          color: 0xe040ff, transparent: true, opacity: 0.95, alphaTest: 0.08, depthWrite: false, side: THREE.DoubleSide,
+        }));
+        entry.outline.userData.tokenId = id;
+        entry.outline.renderOrder = -1;
+        card.parent.add(entry.outline);
+      }
+      entry.outline.material.map = card.material.map;
+      entry.outline.material.needsUpdate = true;
+      entry.outline.visible = true;
+      card.material.color.set(0x1a1a1a);
+      card.material.opacity = 0.6;
+    } else {
+      if (entry.outline) entry.outline.visible = false;
+      card.material.color.set(card.material.map ? 0xffffff : 0x999999);
+      card.material.opacity = 1;
+    }
+    this._syncOutline(entry);
+  }
+
+  /** Keep the silhouette outline just behind the card, a little larger. */
+  _syncOutline(entry) {
+    if (!entry.outline?.visible) return;
+    entry.outline.position.copy(entry.card.position);
+    entry.outline.position.z -= 0.01;
+    entry.outline.scale.set(entry.card.scale.x * 1.1, entry.card.scale.y * 1.06, 1);
+    entry.outline.position.x -= 0; // centred: the card geometry is centred on x
   }
 
   _applyTokenVisible(entry) {
@@ -1469,8 +1598,7 @@ export class View3D {
     entry.group.removeFromParent();
     entry.card.geometry.dispose();
     entry.card.material.dispose();
-    entry.base.geometry.dispose();
-    entry.base.material.dispose();
+    entry.base?.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
     this.tokens.delete(id);
   }
 
@@ -1555,6 +1683,37 @@ export class View3D {
     });
     group.add(model);
     entry.mesh = model;
+    if (this._tileBox?.userData.tileId === t.id) this.highlightTile(t.id); // keep the selection outline
+  }
+
+  /** The 3D prop (model tile) under the pointer, or null. */
+  pickTile(clientX, clientY) {
+    const targets = [];
+    for (const [, e] of this.tiles) if (e.isModel && e.group.visible && e.mesh) targets.push(e.group);
+    if (!targets.length) return null;
+    this._ray(clientX, clientY);
+    const hit = this.raycaster.intersectObjects(targets, true)[0];
+    if (!hit) return null;
+    for (let o = hit.object; o; o = o.parent) {
+      for (const [id, e] of this.tiles) if (e.group === o) return id;
+    }
+    return null;
+  }
+
+  /** Outline a selected 3D prop (null clears it). */
+  highlightTile(id) {
+    if (this._tileBox) {
+      this._tileBox.removeFromParent();
+      this._tileBox.geometry.dispose();
+      this._tileBox = null;
+    }
+    const e = id ? this.tiles.get(id) : null;
+    if (!e?.group) return;
+    this._tileBox = new THREE.BoxHelper(e.group, 0xffd34d);
+    this._tileBox.material.depthTest = false;
+    this._tileBox.renderOrder = 10;
+    this._tileBox.userData.tileId = id;
+    this.scene.add(this._tileBox);
   }
 
   removeTile(id) {
@@ -1993,7 +2152,7 @@ export class View3D {
     if (!this.terrainMesh) return null;
     this._ray(clientX, clientY);
     const targets = [this.terrainMesh, ...this.levelFloors.filter((f) => f.mesh.visible).map((f) => f.mesh)];
-    for (const [, t] of this.tokens) if (t.group.visible) targets.push(t.card, t.base);
+    for (const [, t] of this.tokens) if (t.group.visible) targets.push(t.card, ...(t.base?.visible ? [t.base] : []));
     for (const b of this.wallBatches.values()) if (b.mesh.count) targets.push(b.mesh);
     for (const [, w] of this.walls) {
       if (w.instanced || !w.object.visible) continue;
@@ -2329,8 +2488,15 @@ export class View3D {
     this.fogUniforms.f3dFogMap.value?.dispose();
     this.fogUniforms.f3dLightMap.value?.dispose();
     this.fogUniforms.f3dColorMap.value?.dispose();
+    for (const n of this.libraryNormals.values()) n.dispose();
+    this.libraryNormals.clear();
+    this.capMesh?.dispose();
+    this.capMaterial?.dispose();
+    this.highlightTile(null);
     this.rulerLabel.remove();
     this.renderer.dispose();
+    // Free the WebGL context now (browsers cap live contexts; reopening the view must not pile them up)
+    this.renderer.forceContextLoss?.();
     this.renderer.domElement.remove();
   }
 }

@@ -177,3 +177,18 @@
 .f3d-lib-item img { width: 96px; height: 96px; object-fit: contain; border: none; background: #111; }
 .f3d-lib-item span { font-size: 12px; text-align: center; }
 .f3d-scene-style .form-fields file-picker { flex: 1; }
+
+/* 3D asset panel (GM) */
+.f3d-assets { position: absolute; right: 12px; top: 64px; bottom: 170px; width: 300px; z-index: 6; display: flex; flex-direction: column; gap: 6px;
+  background: rgba(14, 14, 18, 0.92); border: 1px solid #555; border-radius: 8px; padding: 8px; color: #ddd; pointer-events: auto; }
+.f3d-assets[hidden] { display: none; }
+.f3d-assets-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.f3d-assets-head label { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.f3d-assets-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; overflow-y: auto; flex: 1; }
+.f3d-asset { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; height: auto; line-height: 1.1;
+  background: #23232a; border: 1px solid #3a3a44; border-radius: 6px; color: #ddd; cursor: pointer; white-space: normal; }
+.f3d-asset img { width: 64px; height: 64px; object-fit: contain; border: none; }
+.f3d-asset span { font-size: 11px; text-align: center; }
+.f3d-asset.active { border-color: #ff9c39; background: #3a2a1a; }
+.f3d-assets-hint { margin: 0; font-size: 11px; color: #aaa; }
+.f3d-placing canvas { cursor: copy; }

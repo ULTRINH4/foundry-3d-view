@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { LIBRARY, THEMES, THEME_LIST, libraryOf, libraryEntry, isLibrarySrc, resolveSceneStyle, weatherFor, flickerFactor } from "../scripts/core/library.mjs";
+import { LIBRARY, THEMES, THEME_LIST, libraryOf, libraryEntry, isLibrarySrc, resolveSceneStyle, weatherFor, flickerFactor, tokenBaseFor } from "../scripts/core/library.mjs";
 
 describe("texture library", () => {
   it("has the agreed set", () => {
@@ -64,5 +64,14 @@ describe("weather and flicker", () => {
     expect(Math.min(...vals)).toBeGreaterThanOrEqual(0.78 - 1e-9);
     expect(Math.max(...vals)).toBeLessThanOrEqual(1);
     expect(Math.max(...vals) - Math.min(...vals)).toBeGreaterThan(0.05);
+  });
+});
+
+describe("token bases", () => {
+  it("token picks beat the world's, which beat disc / disposition", () => {
+    expect(tokenBaseFor({}, {}, 0x123456)).toEqual({ style: "disc", color: 0x123456 });
+    expect(tokenBaseFor({}, { style: "stone", color: "#ff0000" }, 0x123456)).toEqual({ style: "stone", color: 0xff0000 });
+    expect(tokenBaseFor({ baseStyle: "none", baseColor: "00ff00" }, { style: "stone" }, 0)).toEqual({ style: "none", color: 0x00ff00 });
+    expect(tokenBaseFor({ baseStyle: "weird", baseColor: "nope" }, {}, 7)).toEqual({ style: "disc", color: 7 });
   });
 });

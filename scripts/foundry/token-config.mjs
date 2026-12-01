@@ -9,6 +9,9 @@ const P = `flags.${MODULE_ID}.sheet`;
 const t = (k) => game.i18n.localize(k);
 const esc = (v) => foundry.utils.escapeHTML?.(String(v ?? "")) ?? String(v ?? "");
 
+const baseOptions = (value) => [["", t("F3D.WallConfig.UseSetting")], ...["disc", "ring", "stone", "wood", "shadow", "none"].map((k) => [k, t(`F3D.TokenBase.${k}`)])]
+  .map(([v, l]) => `<option value="${v}"${(value ?? "") === v ? " selected" : ""}>${esc(l)}</option>`).join("");
+
 export function injectTokenConfig(app, html) {
   const root = html instanceof HTMLElement ? html : html?.[0];
   const doc = app.document ?? app.token ?? app.object;
@@ -33,7 +36,11 @@ export function injectTokenConfig(app, html) {
     <div class="form-group"><label>${t("F3D.TokenConfig.MoveRange")}</label>
       <div class="form-fields"><input type="number" name="flags.${MODULE_ID}.moveRange" min="1" step="1" placeholder="${t("F3D.WallConfig.HeightDefault")}" value="${esc(doc.flags?.[MODULE_ID]?.moveRange ?? "")}"></div></div>
     <div class="form-group"><label>${t("F3D.TokenConfig.AttackRange")}</label>
-      <div class="form-fields"><input type="number" name="flags.${MODULE_ID}.attackRange" min="0" step="1" placeholder="${t("F3D.WallConfig.HeightDefault")}" value="${esc(doc.flags?.[MODULE_ID]?.attackRange ?? "")}"></div></div>`;
+      <div class="form-fields"><input type="number" name="flags.${MODULE_ID}.attackRange" min="0" step="1" placeholder="${t("F3D.WallConfig.HeightDefault")}" value="${esc(doc.flags?.[MODULE_ID]?.attackRange ?? "")}"></div></div>
+    <div class="form-group"><label>${t("F3D.TokenConfig.Base")}</label>
+      <div class="form-fields"><select name="flags.${MODULE_ID}.baseStyle">${baseOptions(doc.flags?.[MODULE_ID]?.baseStyle)}</select>
+      <input type="text" name="flags.${MODULE_ID}.baseColor" placeholder="${t("F3D.TokenConfig.BaseColorDefault")}" value="${esc(doc.flags?.[MODULE_ID]?.baseColor ?? "")}"></div>
+      <p class="hint">${t("F3D.TokenConfig.BaseHint")}</p></div>`;
   // Prefer the Appearance tab (v13/v14 TokenConfig); otherwise the end of the form body.
   const tab = root.querySelector('.tab[data-tab="appearance"]') ?? root.querySelector(".tab.active") ?? root.querySelector("form") ?? root;
   tab.appendChild(fs);

@@ -22,12 +22,14 @@ export function normalizeCutMode(v) {
 }
 
 /**
- * Indoor squares.
+ * Rooms: squares enclosed by walls, numbered by connected area (walls and doors separate them).
+ * A flood fill from a ring around the scene marks the outdoors (0); every other connected area
+ * gets its own id (1, 2, ...).
  * @param {{c:number[]}[]} walls   wall segments in canvas px
  * @param {object} grid            makeGrid() result
- * @returns {Uint8Array}            1 = indoors, index row * cols + col
+ * @returns {Int32Array}            room id per square (0 = outdoors), index row * cols + col
  */
-export function indoorMap(walls, grid) {
+export function roomMap(walls, grid) {
   const { cols, rows, size, sceneX, sceneY } = grid;
   // Work on a grid with a one-square ring around the scene: the ring is "outside".
   const W = cols + 2, H = rows + 2;
@@ -58,41 +60,73 @@ export function indoorMap(walls, grid) {
     }
     return false;
   };
-  const seen = new Uint8Array(W * H);
-  const stack = [0];
-  seen[0] = 1;
-  while (stack.length) {
-    const k = stack.pop();
-    const c = k % W, r = (k - c) / W;
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nc = c + dc, nr = r + dr;
-      if (nc < 0 || nr < 0 || nc >= W || nr >= H) continue;
-      const nk = nr * W + nc;
-      if (seen[nk] || blocked(c, r, nc, nr)) continue;
-      seen[nk] = 1;
-      stack.push(nk);
+  const label = new Int32Array(W * H).fill(-1);
+  const fill = (start, id) => {
+    const stack = [start];
+    label[start] = id;
+    while (stack.length) {
+      const k = stack.pop();
+      const c = k % W, r = (k - c) / W;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nc = c + dc, nr = r + dr;
+        if (nc < 0 || nr < 0 || nc >= W || nr >= H) continue;
+        const nk = nr * W + nc;
+        if (label[nk] !== -1 || blocked(c, r, nc, nr)) continue;
+        label[nk] = id;
+        stack.push(nk);
+      }
+    }
+  };
+  fill(0, 0); // outdoors
+  let next = 1;
+  for (let k = 0; k < label.length; k++) if (label[k] === -1) fill(k, next++);
+  // An area touching the scene's edge counts as outdoors too: maps often have walls drawn along
+  // their border, which would otherwise turn the whole yard into one big "room".
+  const edge = new Set([0]);
+  for (let c = 1; c <= cols; c++) edge.add(label[1 * W + c]).add(label[rows * W + c]);
+  for (let r = 1; r <= rows; r++) edge.add(label[r * W + 1]).add(label[r * W + cols]);
+  const out = new Int32Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = label[(r + 1) * W + c + 1];
+      out[r * cols + c] = edge.has(v) ? 0 : v;
     }
   }
-  const out = new Uint8Array(cols * rows);
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out[r * cols + c] = seen[(r + 1) * W + c + 1] ? 0 : 1;
   return out;
+}
+
+/** Indoor squares (1 = inside some room). */
+export function indoorMap(walls, grid) {
+  return Uint8Array.from(roomMap(walls, grid), (v) => (v > 0 ? 1 : 0));
 }
 
 /**
  * Should this wall be cut? `true`/`false`, or `null` when the camera looks along the wall
  * (edge-on: keep whatever it was, so walls don't flicker at the threshold).
+ *
+ * The square just behind the wall (away from the camera) decides:
+ *  - outdoors behind it: a back wall, stays up;
+ *  - a room behind and outdoors in front: an outer front wall, it sinks;
+ *  - rooms on both sides (an inner wall): it sinks only in front of a room in `focusRooms` (the
+ *    room being looked at), so the rest of the building keeps its inner walls.
  * @param {number[]} c          wall segment [x1, y1, x2, y2] (canvas px)
  * @param {{x:number,y:number}} cam  camera position on the ground (canvas px)
- * @param {Uint8Array} indoor   indoorMap() result
+ * @param {Int32Array|Uint8Array} rooms  roomMap() (or indoorMap(): every inner wall then counts)
  * @param {object} grid
- * @param {number} [edgeOn=0.15]  |cos| below which the wall counts as edge-on
+ * @param {{edgeOn?:number, focusRooms?:Set<number>|null}} [opts]  focusRooms null = every room
  */
-export function wallCutDecision(c, cam, indoor, grid, edgeOn = 0.15) {
+export function wallCutDecision(c, cam, rooms, grid, opts = {}) {
+  const { edgeOn = 0.15, focusRooms = null } = typeof opts === "number" ? { edgeOn: opts } : opts;
   const [ax, ay, bx, by] = c;
   const len = Math.hypot(bx - ax, by - ay);
   if (len < 1e-6) return false;
   const nx = -(by - ay) / len, ny = (bx - ax) / len;
   const steps = Math.max(1, Math.round(len / grid.size));
+  const roomAt = (x, y) => {
+    const col = Math.floor((x - grid.sceneX) / grid.size), row = Math.floor((y - grid.sceneY) / grid.size);
+    if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) return 0;
+    return rooms[row * grid.cols + col];
+  };
   let edge = 0;
   for (let i = 0; i < steps; i++) {
     const t = (i + 0.5) / steps;
@@ -105,12 +139,13 @@ export function wallCutDecision(c, cam, indoor, grid, edgeOn = 0.15) {
       edge++;
       continue;
     }
-    // A point half a square behind the wall, on the side away from the camera.
-    const s = dot > 0 ? -1 : 1;
-    const fx = px + s * nx * grid.size * 0.5, fy = py + s * ny * grid.size * 0.5;
-    const col = Math.floor((fx - grid.sceneX) / grid.size), row = Math.floor((fy - grid.sceneY) / grid.size);
-    if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) continue;
-    if (indoor[row * grid.cols + col]) return true;
+    // Half a square behind the wall (away from the camera) and half a square in front of it.
+    const s = dot > 0 ? -1 : 1, h = grid.size * 0.5;
+    const behind = roomAt(px + s * nx * h, py + s * ny * h);
+    if (!behind) continue;
+    const front = roomAt(px - s * nx * h, py - s * ny * h);
+    if (!front) return true; // outer front wall
+    if (!focusRooms || focusRooms.has(behind)) return true; // inner wall in front of the focus room
   }
   return edge === steps ? null : false;
 }
