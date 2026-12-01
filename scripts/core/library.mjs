@@ -96,15 +96,48 @@ export function resolveSceneStyle(world, scene = {}) {
   return out;
 }
 
-/** Token base styles under the standee. */
-export const TOKEN_BASES = ["disc", "ring", "stone", "wood", "shadow", "none"];
+/** Token base styles under the standee ("mini" is the default: a painted-miniature base). */
+export const TOKEN_BASES = ["mini", "bronze", "hex", "grass", "cobble", "sand", "snow", "runes", "glass", "disc", "ring", "stone", "wood", "shadow", "none"];
+/** Base colour modes: the token's disposition, the main colour of its art, none (the style's own), or a #rrggbb. */
+export const BASE_COLOR_MODES = ["disposition", "art", "neutral", "custom"];
+/** Base heights: the standee stands on top, so a tall pedestal lifts it. */
+export const BASE_HEIGHTS = Object.freeze({ low: 0.5, normal: 1, tall: 3 });
 
-/** Base style and colour for a token: its own picks, else the world's, else disc / disposition. */
-export function tokenBaseFor(token, world = {}, dispositionColor = 0xd4ac0d) {
-  const style = TOKEN_BASES.includes(token?.baseStyle) ? token.baseStyle : TOKEN_BASES.includes(world.style) ? world.style : "disc";
-  const hex = (v) => (typeof v === "string" && /^#?[0-9a-f]{6}$/i.test(v.trim()) ? parseInt(v.trim().replace("#", ""), 16) : null);
-  const color = hex(token?.baseColor) ?? hex(world.color) ?? dispositionColor;
-  return { style, color };
+const hexColor = (v) => (typeof v === "string" && /^#?[0-9a-f]{6}$/i.test(v.trim()) ? parseInt(v.trim().replace("#", ""), 16) : null);
+
+/**
+ * Base for a token: its own picks (Token config / 3D Token HUD), else the world's.
+ * @param {{baseStyle?:string, baseColorMode?:string, baseColor?:string, baseSrc?:string, baseHeight?:string}} token
+ * @param {{style?:string, color?:string, height?:string}} world   world settings (color: a mode or #rrggbb)
+ * @param {{disposition?:number, art?:number|null}} colors          the token's disposition colour, its art's main colour
+ * @returns {{style:string, color:number|null, src:string|null, height:string}}  style "custom" when a file is set
+ */
+export function tokenBaseFor(token = {}, world = {}, { disposition = 0xd4ac0d, art = null } = {}) {
+  const src = token?.baseSrc || null;
+  const style = src ? "custom" : TOKEN_BASES.includes(token?.baseStyle) ? token.baseStyle : TOKEN_BASES.includes(world.style) ? world.style : "mini";
+  let mode = BASE_COLOR_MODES.includes(token?.baseColorMode) ? token.baseColorMode : null;
+  if (!mode && hexColor(token?.baseColor) !== null) mode = "custom";
+  let custom = hexColor(token?.baseColor);
+  if (!mode) {
+    const w = world.color || "disposition";
+    if (hexColor(w) !== null) {
+      mode = "custom";
+      custom = hexColor(w);
+    } else mode = BASE_COLOR_MODES.includes(w) ? w : "disposition";
+  }
+  const color = mode === "neutral" ? null : mode === "art" ? art ?? disposition : mode === "custom" ? custom ?? disposition : disposition;
+  const height = token?.baseHeight in BASE_HEIGHTS ? token.baseHeight : world.height in BASE_HEIGHTS ? world.height : "normal";
+  return { style, color, src, height };
+}
+
+/** Is this base file a 3D model (rather than an image for the top)? */
+export function isModelBase(src) {
+  return typeof src === "string" && /\.(glb|gltf)(\?|$)/i.test(src);
+}
+
+/** Paths from the "World bases" setting (one per line, or separated by commas / semicolons). */
+export function parseWorldBases(value) {
+  return String(value ?? "").split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
 }
 
 /** Foundry scene weather ids we draw in 3D, and how. */

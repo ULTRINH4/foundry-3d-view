@@ -681,19 +681,63 @@ async function runSelfTest() {
     view.setWallStyle({ wallMode: "map", wallTexture: "gen:brick", doorTexture: "", windowTexture: "", glassTexture: "" });
     r.ambienceShaderErrors = view.renderer.info.programs?.filter((p) => p.diagnostics && !p.diagnostics.runnable).length ?? 0;
     r.ambienceShadersOk = r.ambienceShaderErrors === 0;
-    // token bases: every style builds; "none" hides it; a token's own pick beats the world's
+    // token bases: every style builds (the miniature by default); the accent colour follows the
+    // disposition, the token's art, none, or a custom colour; height lifts the standee; a custom
+    // image becomes the top; a token's own pick beats the world's
+    const { TOKEN_BASES } = await import("../scripts/core/library.mjs");
     const hero = view.tokens.get("hero");
-    const styles = ["ring", "stone", "wood", "shadow", "none", "disc"].map((style) => {
+    const meshCount = (o) => { let n = 0; o.traverse((m) => m.isMesh && n++); return n; };
+    r.tokenBaseDefaultMini = hero.base.userData.style === "mini";
+    const styles = TOKEN_BASES.map((style) => {
       view.setTokenBase({ style });
-      return hero.base.userData.style === style && hero.base.visible === (style !== "none");
+      const b = view.tokens.get("hero").base;
+      return b.userData.style === style && (style === "none" ? meshCount(b) === 0 : meshCount(b) > 0);
     });
     r.tokenBaseStyles = styles.every(Boolean);
-    view.setTokenBase({ color: "#ff0000" });
-    r.tokenBaseColor = hero.base.material.color.getHex() === 0xff0000;
+    r.tokenBaseStylesDebug = TOKEN_BASES.filter((_, i) => !styles[i]).join(",");
+    view.setTokenBase({ style: "mini", color: "#ff0000" });
+    // the accent shows up among the merged base's vertex colours
+    const hasColor = (hex) => {
+      if (hex === null) return false;
+      const want = new THREE.Color(hex);
+      let found = false;
+      view.tokens.get("hero").base.traverse((m) => {
+        const col = m.isMesh && m.geometry.getAttribute("color");
+        if (!col) return;
+        for (let i = 0; i < col.count && !found; i++) found = Math.abs(col.getX(i) - want.r) + Math.abs(col.getY(i) - want.g) + Math.abs(col.getZ(i) - want.b) < 0.01;
+      });
+      return found;
+    };
+    const rimColor = () => [0xff0000, 0x8a8a90, view.tokens.get("hero").artColor].find((h) => h !== undefined && hasColor(h)) ?? null;
+    r.tokenBaseColor = rimColor() === 0xff0000;
+    view.setTokenBase({ color: "neutral" });
+    r.tokenBaseNeutral = rimColor() === 0x8a8a90;
+    view.setTokenBase({ color: "art" });
+    r.tokenBaseArtColor = view.tokens.get("hero").artColor !== undefined && rimColor() === (view.tokens.get("hero").artColor ?? null);
     view.setTokenBase({ color: "" });
     const heroData = model.tokens.find((tk) => tk.id === "hero");
-    await view.upsertToken({ ...heroData, baseStyle: "stone" });
-    r.tokenBaseOverride = view.tokens.get("hero").base.userData.style === "stone" && view.tokens.get("goblin").base.userData.style === "disc";
+    await view.upsertToken({ ...heroData, baseStyle: "stone", baseHeight: "tall" });
+    const hb = view.tokens.get("hero");
+    r.tokenBaseOverride = hb.base.userData.style === "stone" && view.tokens.get("goblin").base.userData.style === "mini";
+    r.tokenBaseTallLifts = hb.baseTop > 0.3 && hb.card.position.y >= hb.baseTop - 1e-6 && hb.ring.position.y > hb.baseTop;
+    // custom image base (a data URL stands in for a file)
+    const c = document.createElement("canvas");
+    c.width = c.height = 32;
+    const g2 = c.getContext("2d");
+    g2.fillStyle = "#c03030";
+    g2.fillRect(0, 0, 32, 32);
+    await view.upsertToken({ ...heroData, baseSrc: c.toDataURL() });
+    await new Promise((ok) => setTimeout(ok, 100));
+    const cb = view.tokens.get("hero").base;
+    let topMap = false;
+    cb.traverse((m) => m.isMesh && Array.isArray(m.material) && m.material[1]?.map && (topMap = true));
+    r.tokenBaseCustomImage = cb.userData.style === "custom" && topMap;
+    // runes turn slowly
+    await view.upsertToken({ ...heroData, baseStyle: "runes" });
+    const spinMesh = view.tokens.get("hero").base.userData.spin[0];
+    const z0 = spinMesh.rotation.z;
+    frames(5);
+    r.tokenBaseRunesSpin = spinMesh.rotation.z !== z0;
     await view.upsertToken({ ...heroData });
   }
 

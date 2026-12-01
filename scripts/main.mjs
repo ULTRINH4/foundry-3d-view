@@ -6,6 +6,8 @@ import { Tactics3DController } from "./foundry/controller.mjs";
 import { injectWallConfig, openBulkWallDialog } from "./foundry/wall-config.mjs";
 import { installLibraryButtons, injectSettingsButtons } from "./foundry/library-picker.mjs";
 import { injectSceneConfig } from "./foundry/scene-config.mjs";
+import { injectTokenHudButton } from "./foundry/base-picker.mjs";
+import { TOKEN_BASES } from "./core/library.mjs";
 import { injectTokenConfig } from "./foundry/token-config.mjs";
 import { injectTileConfig, exportModelsToData } from "./foundry/tile-config.mjs";
 
@@ -83,8 +85,8 @@ Hooks.once("init", () => {
     scope: "world",
     config: true,
     type: String,
-    choices: Object.fromEntries(["disc", "ring", "stone", "wood", "shadow", "none"].map((k) => [k, `F3D.TokenBase.${k}`])),
-    default: "disc",
+    choices: Object.fromEntries(TOKEN_BASES.map((k) => [k, `F3D.TokenBase.${k}`])),
+    default: "mini",
     onChange: (v) => controller.view?.setTokenBase({ style: v }),
   });
   game.settings.register(MODULE_ID, "tokenBaseColor", {
@@ -93,8 +95,27 @@ Hooks.once("init", () => {
     scope: "world",
     config: true,
     type: String,
-    default: "",
+    choices: { disposition: "F3D.BaseColor.disposition", art: "F3D.BaseColor.art", neutral: "F3D.BaseColor.neutral" },
+    default: "disposition",
     onChange: (v) => controller.view?.setTokenBase({ color: v }),
+  });
+  game.settings.register(MODULE_ID, "tokenBaseHeight", {
+    name: "F3D.Settings.TokenBaseHeight.Name",
+    hint: "F3D.Settings.TokenBaseHeight.Hint",
+    scope: "world",
+    config: true,
+    type: String,
+    choices: { low: "F3D.BaseHeight.low", normal: "F3D.BaseHeight.normal", tall: "F3D.BaseHeight.tall" },
+    default: "normal",
+    onChange: (v) => controller.view?.setTokenBase({ height: v }),
+  });
+  game.settings.register(MODULE_ID, "worldBases", {
+    name: "F3D.Settings.WorldBases.Name",
+    hint: "F3D.Settings.WorldBases.Hint",
+    scope: "world",
+    config: true,
+    type: String,
+    default: "",
   });
   // Ambience (per client, for performance)
   for (const [key, def] of [["wallShading", true], ["lightFlicker", true], ["weather3d", true], ["dust3d", true]]) {
@@ -365,6 +386,8 @@ Hooks.on("renderWallConfig", (app, html) => injectWallConfig(app, html));
 Hooks.once("ready", () => installLibraryButtons());
 Hooks.on("renderSettingsConfig", (app, html) => injectSettingsButtons(html));
 Hooks.on("renderSceneConfig", (app, html) => injectSceneConfig(app, html));
+// "3D base" button in Foundry's Token HUD: pick a base, a world base, or import one
+Hooks.on("renderTokenHUD", (hud, html) => injectTokenHudButton(hud, html));
 // A prop placed with the 3D asset tool can bring its own light: remove it with the prop.
 Hooks.on("deleteTile", (doc) => {
   const gm = game.users?.activeGM;

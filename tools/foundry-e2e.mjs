@@ -870,9 +870,47 @@ await sleep(800);
 check("token base setting: stone pedestal", await gm.evaluate((id) => game.modules.get("foundry-3d-view").api._controller.view.tokens.get(id).base.userData.style === "stone", ids.tokens.hero));
 await gm.evaluate(() => game.settings.set("foundry-3d-view", "tokenBase", "none"));
 await sleep(800);
-check("token base setting: none hides it", await gm.evaluate((id) => !game.modules.get("foundry-3d-view").api._controller.view.tokens.get(id).base.visible, ids.tokens.hero));
-await gm.evaluate(() => game.settings.set("foundry-3d-view", "tokenBase", "disc"));
+check("token base setting: none hides it", await gm.evaluate((id) => {
+  let n = 0;
+  game.modules.get("foundry-3d-view").api._controller.view.tokens.get(id).base.traverse((o) => o.isMesh && n++);
+  return n === 0;
+}, ids.tokens.hero));
+await gm.evaluate(() => game.settings.set("foundry-3d-view", "tokenBase", "mini"));
 await sleep(500);
+check("default token base is the classic miniature", await gm.evaluate((id) => game.modules.get("foundry-3d-view").api._controller.view.tokens.get(id).base.userData.style === "mini", ids.tokens.hero));
+
+// "3D base" in Foundry's Token HUD: the picker lists the built-in bases and the world's bases;
+// picking a world base (an image) and a tall height saves the token's flags and lifts the standee
+const hudBase = await gm.evaluate(async ({ id, planks }) => {
+  const v = game.modules.get("foundry-3d-view").api._controller.view;
+  await game.settings.set("foundry-3d-view", "worldBases", planks);
+  const p = canvas.tokens.get(id);
+  p.control({ releaseOthers: true });
+  const hud = canvas.tokens.hud;
+  hud.bind(p);
+  await new Promise((r) => setTimeout(r, 1000));
+  const el = hud.element instanceof HTMLElement ? hud.element : hud.element?.[0];
+  const btn = el?.querySelector(".f3d-hud-base");
+  btn?.click();
+  await new Promise((r) => setTimeout(r, 1500));
+  const dlg = document.querySelector(".f3d-base-dialog");
+  const out = { btn: !!btn, styles: dlg?.querySelectorAll(".f3d-base-item[data-style]").length ?? 0, world: dlg?.querySelectorAll(".f3d-base-item[data-src]").length ?? 0 };
+  dlg?.querySelector(`.f3d-base-item[data-src="${planks}"]`)?.click();
+  const h = dlg?.querySelector('[name="height"]');
+  if (h) h.value = "tall";
+  dlg?.querySelector('button[data-action="apply"]')?.click();
+  await new Promise((r) => setTimeout(r, 3000));
+  const doc = canvas.scene.tokens.get(id), e = v.tokens.get(id);
+  Object.assign(out, { src: doc.getFlag("foundry-3d-view", "baseSrc"), height: doc.getFlag("foundry-3d-view", "baseHeight"), style: e.base.userData.style, top: e.baseTop, cardY: e.card.position.y });
+  await doc.update({ "flags.foundry-3d-view.baseSrc": "", "flags.foundry-3d-view.baseHeight": "" });
+  await game.settings.set("foundry-3d-view", "worldBases", "");
+  hud.close?.();
+  canvas.tokens.releaseAll();
+  await new Promise((r) => setTimeout(r, 800));
+  return out;
+}, { id: ids.tokens.hero, planks: ids.planks });
+check("Token HUD '3D base' button opens the picker with built-in and world bases", hudBase.btn && hudBase.styles === 15 && hudBase.world === 1, JSON.stringify(hudBase));
+check("picking a world base (image) and a tall height applies it in 3D", hudBase.src === ids.planks && hudBase.height === "tall" && hudBase.style === "custom" && hudBase.top > 0.2 && hudBase.cardY >= hudBase.top - 1e-6, JSON.stringify(hudBase));
 
 // Vision modes: darkvision shows the dark room around the token; tremorsense shows a silhouette
 const visionRes = await gm.evaluate(async (ids) => {

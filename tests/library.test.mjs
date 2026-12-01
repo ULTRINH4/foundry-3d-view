@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { LIBRARY, THEMES, THEME_LIST, libraryOf, libraryEntry, isLibrarySrc, resolveSceneStyle, weatherFor, flickerFactor, tokenBaseFor } from "../scripts/core/library.mjs";
+import { LIBRARY, THEMES, THEME_LIST, libraryOf, libraryEntry, isLibrarySrc, resolveSceneStyle, weatherFor, flickerFactor, tokenBaseFor, isModelBase, parseWorldBases } from "../scripts/core/library.mjs";
 
 describe("texture library", () => {
   it("has the agreed set", () => {
@@ -68,10 +68,21 @@ describe("weather and flicker", () => {
 });
 
 describe("token bases", () => {
-  it("token picks beat the world's, which beat disc / disposition", () => {
-    expect(tokenBaseFor({}, {}, 0x123456)).toEqual({ style: "disc", color: 0x123456 });
-    expect(tokenBaseFor({}, { style: "stone", color: "#ff0000" }, 0x123456)).toEqual({ style: "stone", color: 0xff0000 });
-    expect(tokenBaseFor({ baseStyle: "none", baseColor: "00ff00" }, { style: "stone" }, 0)).toEqual({ style: "none", color: 0x00ff00 });
-    expect(tokenBaseFor({ baseStyle: "weird", baseColor: "nope" }, {}, 7)).toEqual({ style: "disc", color: 7 });
+  const C = { disposition: 0x123456, art: 0xabcdef };
+  it("defaults to the miniature base in the disposition colour", () => {
+    expect(tokenBaseFor({}, {}, C)).toEqual({ style: "mini", color: 0x123456, src: null, height: "normal" });
+  });
+  it("world settings, then the token's own picks", () => {
+    expect(tokenBaseFor({}, { style: "stone", color: "#ff0000", height: "tall" }, C)).toEqual({ style: "stone", color: 0xff0000, src: null, height: "tall" });
+    expect(tokenBaseFor({ baseStyle: "runes", baseColorMode: "art", baseHeight: "low" }, { style: "stone" }, C)).toEqual({ style: "runes", color: 0xabcdef, src: null, height: "low" });
+    expect(tokenBaseFor({ baseColorMode: "neutral" }, { color: "art" }, C).color).toBeNull();
+    expect(tokenBaseFor({ baseColor: "00ff00" }, {}, C).color).toBe(0x00ff00);
+    expect(tokenBaseFor({ baseStyle: "weird", baseColor: "nope" }, {}, C)).toEqual({ style: "mini", color: 0x123456, src: null, height: "normal" });
+  });
+  it("an imported file makes a custom base", () => {
+    expect(tokenBaseFor({ baseSrc: "bases/oak.png", baseStyle: "hex" }, {}, C).style).toBe("custom");
+    expect(isModelBase("bases/plinth.glb")).toBe(true);
+    expect(isModelBase("bases/oak.png")).toBe(false);
+    expect(parseWorldBases("a.png, b.glb;\n c.webp")).toEqual(["a.png", "b.glb", "c.webp"]);
   });
 });

@@ -4,19 +4,26 @@
  * Stored in flags.foundry-3d-view.sheet = { src, directions, frames, fps }.
  */
 import { MODULE_ID } from "../core/constants.mjs";
+import { TOKEN_BASES, BASE_COLOR_MODES, BASE_HEIGHTS } from "../core/library.mjs";
 
 const P = `flags.${MODULE_ID}.sheet`;
 const t = (k) => game.i18n.localize(k);
 const esc = (v) => foundry.utils.escapeHTML?.(String(v ?? "")) ?? String(v ?? "");
 
-const baseOptions = (value) => [["", t("F3D.WallConfig.UseSetting")], ...["disc", "ring", "stone", "wood", "shadow", "none"].map((k) => [k, t(`F3D.TokenBase.${k}`)])]
-  .map(([v, l]) => `<option value="${v}"${(value ?? "") === v ? " selected" : ""}>${esc(l)}</option>`).join("");
+const options = (list, value) => list.map(([v, l]) => `<option value="${v}"${(value ?? "") === v ? " selected" : ""}>${esc(l)}</option>`).join("");
+const baseOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...TOKEN_BASES.map((k) => [k, t(`F3D.TokenBase.${k}`)])], value);
+const colorOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...BASE_COLOR_MODES.map((k) => [k, t(`F3D.BaseColor.${k}`)])], value);
+const heightOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...Object.keys(BASE_HEIGHTS).map((k) => [k, t(`F3D.BaseHeight.${k}`)])], value);
+const filePicker = (name, value) => customElements.get("file-picker")
+  ? `<file-picker name="${name}" type="any" value="${esc(value)}"></file-picker>`
+  : `<input type="text" name="${name}" value="${esc(value)}" placeholder="bases/oak.png">`;
 
 export function injectTokenConfig(app, html) {
   const root = html instanceof HTMLElement ? html : html?.[0];
   const doc = app.document ?? app.token ?? app.object;
   if (!root || !doc || root.querySelector(`[name="${P}.src"]`)) return;
   const sheet = foundry.utils.getProperty(doc, P) ?? doc.flags?.[MODULE_ID]?.sheet ?? {};
+  const f3d = doc.flags?.[MODULE_ID] ?? {};
   const picker = customElements.get("file-picker")
     ? `<file-picker name="${P}.src" type="imagevideo" value="${esc(sheet.src)}"></file-picker>`
     : `<input type="text" name="${P}.src" value="${esc(sheet.src)}">`;
@@ -38,9 +45,15 @@ export function injectTokenConfig(app, html) {
     <div class="form-group"><label>${t("F3D.TokenConfig.AttackRange")}</label>
       <div class="form-fields"><input type="number" name="flags.${MODULE_ID}.attackRange" min="0" step="1" placeholder="${t("F3D.WallConfig.HeightDefault")}" value="${esc(doc.flags?.[MODULE_ID]?.attackRange ?? "")}"></div></div>
     <div class="form-group"><label>${t("F3D.TokenConfig.Base")}</label>
-      <div class="form-fields"><select name="flags.${MODULE_ID}.baseStyle">${baseOptions(doc.flags?.[MODULE_ID]?.baseStyle)}</select>
-      <input type="text" name="flags.${MODULE_ID}.baseColor" placeholder="${t("F3D.TokenConfig.BaseColorDefault")}" value="${esc(doc.flags?.[MODULE_ID]?.baseColor ?? "")}"></div>
-      <p class="hint">${t("F3D.TokenConfig.BaseHint")}</p></div>`;
+      <div class="form-fields"><select name="flags.${MODULE_ID}.baseStyle">${baseOptions(f3d.baseStyle)}</select>
+      <select name="flags.${MODULE_ID}.baseHeight">${heightOptions(f3d.baseHeight)}</select></div>
+      <p class="hint">${t("F3D.TokenConfig.BaseHint")}</p></div>
+    <div class="form-group"><label>${t("F3D.BasePicker.Color")}</label>
+      <div class="form-fields"><select name="flags.${MODULE_ID}.baseColorMode">${colorOptions(f3d.baseColorMode)}</select>
+      <input type="text" name="flags.${MODULE_ID}.baseColor" placeholder="#3d7dd8" value="${esc(f3d.baseColor ?? "")}"></div></div>
+    <div class="form-group"><label>${t("F3D.TokenConfig.BaseFile")}</label>
+      <div class="form-fields">${filePicker(`flags.${MODULE_ID}.baseSrc`, f3d.baseSrc ?? "")}</div>
+      <p class="hint">${t("F3D.TokenConfig.BaseFileHint")}</p></div>`;
   // Prefer the Appearance tab (v13/v14 TokenConfig); otherwise the end of the form body.
   const tab = root.querySelector('.tab[data-tab="appearance"]') ?? root.querySelector(".tab.active") ?? root.querySelector("form") ?? root;
   tab.appendChild(fs);

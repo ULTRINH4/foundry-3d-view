@@ -45,7 +45,10 @@ export function tokenData(doc) {
     sheet: sheetData(doc.flags?.[MODULE_ID]?.sheet),
     // Optional base under the standee (Token config): style and colour.
     baseStyle: doc.flags?.[MODULE_ID]?.baseStyle || null,
+    baseColorMode: doc.flags?.[MODULE_ID]?.baseColorMode || null,
     baseColor: doc.flags?.[MODULE_ID]?.baseColor || null,
+    baseSrc: doc.flags?.[MODULE_ID]?.baseSrc || null,
+    baseHeight: doc.flags?.[MODULE_ID]?.baseHeight || null,
   };
 }
 

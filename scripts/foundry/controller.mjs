@@ -98,6 +98,7 @@ export class Tactics3DController {
       ...ambienceSettings(),
       tokenBase: game.settings.get(MODULE_ID, "tokenBase"),
       tokenBaseColor: game.settings.get(MODULE_ID, "tokenBaseColor"),
+      tokenBaseHeight: game.settings.get(MODULE_ID, "tokenBaseHeight"),
       resolveSrc,
     });
     await this._loadScene();

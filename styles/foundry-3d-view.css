@@ -192,3 +192,15 @@
 .f3d-asset.active { border-color: #ff9c39; background: #3a2a1a; }
 .f3d-assets-hint { margin: 0; font-size: 11px; color: #aaa; }
 .f3d-placing canvas { cursor: copy; }
+
+/* Token base picker */
+.f3d-base-picker h4 { margin: 8px 0 4px; }
+.f3d-base-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; max-height: 46vh; overflow-y: auto; }
+.f3d-base-item { display: flex; flex-direction: column; align-items: center; gap: 2px; height: auto; padding: 4px; line-height: 1.1; white-space: normal; }
+.f3d-base-item img { width: 80px; height: 80px; object-fit: contain; border: none; background: #111; border-radius: 6px; }
+.f3d-base-item .f3d-base-model { font-size: 40px; width: 80px; height: 80px; line-height: 80px; text-align: center; background: #111; border-radius: 6px; }
+.f3d-base-item span { font-size: 11px; text-align: center; word-break: break-all; }
+.f3d-base-item.active { outline: 2px solid #ff9c39; }
+.f3d-base-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.f3d-base-row label { flex: 0 0 90px; }
+.f3d-base-row input[type="color"] { width: 42px; height: 28px; padding: 0; }

@@ -17,7 +17,8 @@ import { unlitBrightness } from "../core/lighting.mjs";
 import { createBuiltinModel, isCustomModel, loadCustomModel } from "./models.mjs";
 import { FOG } from "../core/vision.mjs";
 import { CUT_MODES, normalizeCutMode, roomMap, wallCutDecision, occludingWalls } from "../core/cutaway.mjs";
-import { isLibrarySrc, libraryEntry, flickerFactor, tokenBaseFor } from "../core/library.mjs";
+import { isLibrarySrc, libraryEntry, flickerFactor, tokenBaseFor, TOKEN_BASES, BASE_HEIGHTS, isModelBase } from "../core/library.mjs";
+import { buildBase, imageMainColor } from "./token-bases.mjs";
 import { drawLibraryTexture } from "./texture-library.mjs";
 import { Ambience } from "./ambience.mjs";
 import {
@@ -32,8 +33,9 @@ const DEFAULTS = {
   wallThickness: 0.12,
   showGrid: true,
   isGM: false,
-  tokenBase: "disc", // base under standees: disc, ring, stone, wood, shadow, none
-  tokenBaseColor: "", // "" = the token's disposition colour, or "#rrggbb"
+  tokenBase: "mini", // base under standees (see TOKEN_BASES)
+  tokenBaseColor: "", // "" / "disposition", "art", "neutral" or "#rrggbb"
+  tokenBaseHeight: "normal", // low, normal, tall
   wallShading: true, // darker band at the base of walls (cheap ambient occlusion)
   lightFlicker: true, // lights animated as torches/flames in Foundry flicker in 3D too
   weather3d: true, // Foundry scene weather as 3D particles
@@ -1332,78 +1334,120 @@ export class View3D {
     if (srcChanged) await this._applyTokenTexture(entry);
   }
 
-  /** The base under a standee, rebuilt when its style or colour changes. */
+  /** The base under a standee, rebuilt when its style, colour, file or height changes. */
   _ensureBase(entry) {
     const t = entry.data;
     const disp = DISPOSITION_COLORS[String(t.disposition ?? 0)] ?? 0xd4ac0d;
-    const { style, color } = tokenBaseFor(t, { style: this.options.tokenBase, color: this.options.tokenBaseColor }, disp);
-    const key = `${style}|${color}`;
+    const world = { style: this.options.tokenBase, color: this.options.tokenBaseColor, height: this.options.tokenBaseHeight };
+    let { style, color, src, height } = tokenBaseFor(t, world, { disposition: disp, art: entry.artColor ?? null });
+    // A custom file loads first; until then the token keeps the world's base.
+    let asset = null;
+    if (style === "custom") {
+      asset = this._baseAsset(src);
+      if (!asset) style = TOKEN_BASES.includes(world.style) ? world.style : "mini";
+    }
+    const key = `${style}|${color}|${style === "custom" ? src : ""}|${height}`;
     if (entry.base && entry.baseKey === key) return;
-    const opacity = entry.base?.material.opacity ?? 1;
+    const opacity = entry.base?.userData.opacity ?? 1;
     if (entry.base) {
       entry.base.removeFromParent();
-      entry.base.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+      entry.base.traverse((o) => {
+        if (!o.isMesh || o.userData.sharedAsset) return;
+        o.geometry.dispose();
+        [].concat(o.material).forEach((m) => m.dispose());
+      });
     }
-    entry.base = this._makeBase(style, color, t.id);
-    entry.base.traverse((o) => o.isMesh && (o.material.opacity = opacity));
-    entry.baseKey = key;
-    entry.group.add(entry.base);
+    const base = buildBase(style, {
+      color,
+      map: asset?.map ?? null,
+      sideColor: asset?.sideColor ?? 0x2b2b30,
+      model: asset?.model ? asset.model.clone(true) : null,
+    });
+    base.traverse((o) => {
+      if (!o.isMesh) return;
+      o.userData.tokenId = t.id;
+      if (asset?.model) {
+        // a shared model: fog-aware copies of its materials, geometry stays shared
+        o.userData.sharedAsset = true;
+        o.material = Array.isArray(o.material) ? o.material.map((m) => this._fogged(m.clone())) : this._fogged(o.material.clone());
+        return;
+      }
+      o.material = Array.isArray(o.material) ? o.material.map((m) => this._fogged(m)) : this._fogged(o.material);
+    });
+    const factor = BASE_HEIGHTS[height] ?? 1;
     const r = Math.max(t.width, t.height) * 0.45;
-    entry.base?.scale.set(r / 0.45, 1, r / 0.45);
+    base.scale.set(r / 0.45, factor, r / 0.45);
+    base.userData.tokenId = t.id;
+    entry.base = base;
+    entry.baseTop = base.userData.top * factor;
+    entry.baseKey = key;
+    entry.group.add(base);
+    this._setBaseOpacity(entry, opacity);
+    entry.ring.position.y = entry.baseTop + 0.006;
+    if (entry.card) {
+      entry.card.position.y = Math.max(0.06, entry.baseTop);
+      this._syncOutline(entry);
+    }
   }
 
-  /** Base meshes, all sized for a radius of 0.45 (scaled to the token's footprint). */
-  _makeBase(style, color, tokenId) {
-    const lit = (o) => this._fogged(new THREE.MeshLambertMaterial({ transparent: true, ...o }));
-    let base;
-    if (style === "ring") {
-      const geo = new THREE.RingGeometry(0.36, 0.45, 40);
-      geo.rotateX(-Math.PI / 2);
-      base = new THREE.Mesh(geo, lit({ color, side: THREE.DoubleSide }));
-      base.position.y = 0.02;
-    } else if (style === "stone" || style === "wood") {
-      const src = style === "stone" ? "f3d:wall/stone-blocks" : "f3d:wall/planks";
-      base = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.47, 0.14, 32), lit({ color: 0xffffff }));
-      base.position.y = 0.07;
-      this.loadTexture(src).then((tex) => {
-        base.material.map = tex;
-        const n = this.libraryNormals.get(src);
-        if (n) base.material.normalMap = n;
-        base.material.needsUpdate = true;
-      });
-      // A thin band in the token's colour on the top edge, so sides stay readable
-      const band = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.025, 6, 40), lit({ color }));
-      band.rotation.x = Math.PI / 2;
-      band.position.y = 0.07;
-      band.userData.tokenId = tokenId;
-      base.add(band);
-    } else if (style === "shadow") {
-      const c = document.createElement("canvas");
-      c.width = c.height = 64;
-      const g = c.getContext("2d");
-      const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      r.addColorStop(0, "rgba(0,0,0,0.6)");
-      r.addColorStop(1, "rgba(0,0,0,0)");
-      g.fillStyle = r;
-      g.fillRect(0, 0, 64, 64);
-      const geo = new THREE.PlaneGeometry(1.1, 1.1);
-      geo.rotateX(-Math.PI / 2);
-      base = new THREE.Mesh(geo, this._fogged(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })));
-      base.position.y = 0.015;
-    } else {
-      base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.06, 32), lit({ color }));
-      base.position.y = 0.03;
-      if (style === "none") base.visible = false;
+  _setBaseOpacity(entry, opacity) {
+    if (!entry.base) return;
+    entry.base.userData.opacity = opacity;
+    entry.base.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const m of [].concat(o.material)) {
+        m.userData.baseOpacity ??= m.opacity;
+        m.opacity = m.userData.baseOpacity * opacity;
+        m.transparent = true;
+      }
+    });
+  }
+
+  /**
+   * A custom base file (an image for the top, or a .glb model), loaded once and shared. Returns
+   * the asset, or null while it loads (every token using it is rebuilt when it is ready).
+   */
+  _baseAsset(src) {
+    this._baseAssets ??= new Map();
+    const hit = this._baseAssets.get(src);
+    if (hit) return hit.ready ? hit : null;
+    const rec = { ready: false };
+    this._baseAssets.set(src, rec);
+    let url = src;
+    try {
+      url = this.options.resolveSrc(src) ?? src;
+    } catch {
+      /* raw path */
     }
-    base.userData.tokenId = tokenId;
-    base.userData.style = style;
-    return base;
+    const done = () => {
+      rec.ready = true;
+      for (const [, e] of this.tokens) {
+        if (e.data.baseSrc === src) {
+          e.baseKey = null;
+          this._ensureBase(e);
+        }
+      }
+    };
+    if (isModelBase(src)) {
+      loadCustomModel(url).then((model) => {
+        rec.model = model;
+        done();
+      }).catch((e) => console.warn("foundry-3d-view | base model failed", src, e));
+    } else {
+      this.loadTexture(url).then((tex) => {
+        rec.map = tex;
+        rec.sideColor = imageMainColor(tex.image) ?? 0x2b2b30;
+        done();
+      }).catch((e) => console.warn("foundry-3d-view | base image failed", src, e));
+    }
+    return null;
   }
 
   /** World defaults for token bases (style, colour) — rebuilds every base. */
-  setTokenBase({ style, color } = {}) {
+  setTokenBase({ style, color, height } = {}) {
     if (style !== undefined) this.options.tokenBase = style;
     if (color !== undefined) this.options.tokenBaseColor = color || "";
+    if (height !== undefined) this.options.tokenBaseHeight = height || "normal";
     for (const [, entry] of this.tokens) this._ensureBase(entry);
   }
 
@@ -1454,6 +1498,15 @@ export class View3D {
     }
     entry.card.material.map = tex;
     entry.card.material.color.set(entry.detected ? 0x1a1a1a : tex ? 0xffffff : 0x999999);
+    // "Colour from the token's art" for its base
+    const img = tex?.image;
+    if (img && !(img instanceof HTMLVideoElement)) {
+      const c = imageMainColor(img);
+      if (c !== entry.artColor) {
+        entry.artColor = c;
+        this._ensureBase(entry);
+      }
+    }
     if (entry.outline) entry.outline.material.map = tex;
     this._updatePortrait(entry, entry.data.sheet ? null : tex);
     entry.card.material.needsUpdate = true;
@@ -1469,7 +1522,7 @@ export class View3D {
     if (entry.sheetTex && t.sheet) aspect *= t.sheet.frames / t.sheet.directions;
     const w = t.width * t.scaleX;
     entry.card.scale.set(w * (t.mirrorX ? -1 : 1), w * aspect * (t.scaleY / t.scaleX), 1);
-    entry.card.position.y = 0.06;
+    entry.card.position.y = Math.max(0.06, entry.baseTop ?? 0.06);
     this._syncOutline(entry);
     const r = Math.max(t.width, t.height) * 0.45;
     entry.base.scale.set(r / 0.45, 1, r / 0.45);
@@ -1595,7 +1648,7 @@ export class View3D {
     entry.allowed = !!visible;
     const opacity = ghost ? 0.45 : 1;
     entry.card.material.opacity = opacity;
-    entry.base?.traverse((o) => o.isMesh && (o.material.opacity = opacity));
+    this._setBaseOpacity(entry, opacity);
     this._applyTokenVisible(entry);
   }
 
@@ -1656,7 +1709,11 @@ export class View3D {
     entry.group.removeFromParent();
     entry.card.geometry.dispose();
     entry.card.material.dispose();
-    entry.base?.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    entry.base?.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!o.userData.sharedAsset) o.geometry.dispose();
+      [].concat(o.material).forEach((m) => m.dispose());
+    });
     this.tokens.delete(id);
   }
 
@@ -2210,7 +2267,11 @@ export class View3D {
     if (!this.terrainMesh) return null;
     this._ray(clientX, clientY);
     const targets = [this.terrainMesh, ...this.levelFloors.filter((f) => f.mesh.visible).map((f) => f.mesh)];
-    for (const [, t] of this.tokens) if (t.group.visible) targets.push(t.card, ...(t.base?.visible ? [t.base] : []));
+    for (const [, t] of this.tokens) {
+      if (!t.group.visible) continue;
+      targets.push(t.card);
+      t.base?.traverse((o) => o.isMesh && o.visible && targets.push(o));
+    }
     for (const b of this.wallBatches.values()) if (b.mesh.count) targets.push(b.mesh);
     for (const [, w] of this.walls) {
       if (w.instanced || !w.object.visible) continue;
@@ -2370,6 +2431,7 @@ export class View3D {
       }
     }
     this.ambience?.update(dt, this._time);
+    for (const [, t] of this.tokens) for (const m of t.base?.userData.spin ?? []) m.rotation.z += dt * 0.35;
     try {
       this.onFrame?.(dt);
     } catch (e) {
