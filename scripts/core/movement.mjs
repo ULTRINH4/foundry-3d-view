@@ -138,8 +138,11 @@ export function attackRing(grid, reach, attackRange = 1, { blocked = () => false
  * @returns {{dc:number, dr:number}}
  */
 export function cursorStep(dir, cameraYaw) {
-  // Forward on the ground = from the camera toward the target.
-  const fx = -Math.sin(cameraYaw), fz = -Math.cos(cameraYaw);
+  // Forward on the ground = from the camera toward the target. The tactics camera sits exactly
+  // on a diagonal, where "up" is half way between two grid axes: a small fixed turn breaks the
+  // tie the same way at every angle, so turning the camera 180° always flips the step.
+  const yaw = cameraYaw + 0.02;
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
   const v = { up: [fx, fz], down: [-fx, -fz], right: [-fz, fx], left: [fz, -fx] }[dir];
   if (!v) return { dc: 0, dr: 0 };
   return Math.abs(v[0]) >= Math.abs(v[1]) ? { dc: Math.sign(v[0]), dr: 0 } : { dc: 0, dr: Math.sign(v[1]) };

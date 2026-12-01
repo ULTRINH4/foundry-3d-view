@@ -514,15 +514,36 @@ const sims = await gm.evaluate(async () => {
   const a = cutIds();
   const out = { mode: v.cutMode, cut: a.size, up: [...v.walls.values()].filter((w) => w.cut > 0.99).length, caps: v.capMesh?.count ?? 0 };
   v.rotateBy(180, { animate: false });
-  await new Promise((r) => setTimeout(r, 1500));
+  // walls wait for the camera to settle, hold 1.5 s after a change, then ease over 0.4 s
+  await new Promise((r) => setTimeout(r, 3500));
   const b = cutIds();
   out.follows = b.size > 0 && [...a].some((id) => !b.has(id)) && [...b].some((id) => !a.has(id));
   v.rotateBy(-180, { animate: false });
-  await new Promise((r) => setTimeout(r, 1500));
+  await new Promise((r) => setTimeout(r, 3500));
   return out;
 });
 check("The Sims cutaway is the default: front walls cut, back walls up", sims.mode === "cutaway" && sims.cut > 0 && sims.up > 0 && sims.caps > 0, JSON.stringify(sims));
 check("cutaway follows the camera (turning around swaps front and back walls)", sims.follows);
+// A wall pinned "always up" in its Wall config stays up in the cutaway; C cycles the wall modes
+const pinned = await gm.evaluate(async () => {
+  const c = game.modules.get("foundry-3d-view").api._controller, v = c.view;
+  const id = [...v.walls].find(([, w]) => w.cut < 0.5 && !w.door)?.[0];
+  if (!id) return { id: null };
+  await canvas.scene.walls.get(id).setFlag("foundry-3d-view", "cut", "up");
+  await new Promise((r) => setTimeout(r, 2500));
+  const up = v.walls.get(id).cut > 0.95;
+  await canvas.scene.walls.get(id).unsetFlag("foundry-3d-view", "cut");
+  await new Promise((r) => setTimeout(r, 1000));
+  c.interaction.setHovering(true);
+  const m0 = v.cutMode;
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyC", key: "c", bubbles: true, cancelable: true }));
+  const m1 = v.cutMode;
+  for (let i = 0; i < 2; i++) document.body.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyC", key: "c", bubbles: true, cancelable: true }));
+  c.interaction.setHovering(false);
+  return { id, up, cycles: m1 !== m0, back: v.cutMode === m0 };
+});
+check("a wall pinned 'always up' stays up in the cutaway", !!pinned.id && pinned.up, JSON.stringify(pinned));
+check("C cycles the wall modes", pinned.cycles && pinned.back, JSON.stringify(pinned));
 await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-cutaway.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.locator('.f3d-btn[data-key="cutaway"]').click();
 await sleep(1500);
@@ -1049,6 +1070,32 @@ check("FE: yellow path arrow to the cursor", fe.path);
 check("FE: Enter walks the token to the cursor", fe.arrived, JSON.stringify(fe.target));
 check("FE: player can't move out of range", fe.farRefused);
 check("FE: Esc clears the range (and Foundry's menu stays closed)", fe.cleared && !fe.menuOpened, `controlled ${fe.ctlBeforeEsc}`);
+
+// Arrows / WASD outside move mode: one square, in the direction of the screen
+const step = await pl.evaluate(async (ids) => {
+  const c = game.modules.get("foundry-3d-view").api._controller, it = c.interaction, v = c.view;
+  const { cursorStep } = await import("/modules/foundry-3d-view/scripts/core/movement.mjs");
+  const doc = canvas.scene.tokens.get(ids.tokens.hero);
+  canvas.tokens.get(doc.id).control({ releaseOthers: true });
+  it.setMoveMode(null);
+  it.setHovering(true);
+  const g = canvas.dimensions;
+  const cell = () => ({ col: Math.round((doc.x - g.sceneX) / g.size), row: Math.round((doc.y - g.sceneY) / g.size) });
+  for (const [code, dir] of [["KeyW", "up"], ["KeyD", "right"], ["KeyS", "down"], ["KeyA", "left"]]) {
+    const a = cell();
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { code, key: code.slice(-1).toLowerCase(), bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 2500));
+    const b = cell();
+    if (a.col !== b.col || a.row !== b.row) {
+      const s = cursorStep(dir, v.cameraYaw());
+      it.setHovering(false);
+      return { moved: true, dir, expected: s, got: { dc: b.col - a.col, dr: b.row - a.row } };
+    }
+  }
+  it.setHovering(false);
+  return { moved: false };
+}, ids);
+check("WASD steps the token one square, following the screen's orientation", step.moved && step.got.dc === step.expected.dc && step.got.dr === step.expected.dr, JSON.stringify(step));
 
 // Combat: the player's turn turns move mode on by itself; the blue shows what's left this turn.
 const combatId = await gm.evaluate(async (ids) => {

@@ -244,5 +244,10 @@
   "F3D.HUD.Assets": "3D assets",
   "F3D.Assets.Title": "3D assets",
   "F3D.Assets.Scatter": "Scatter (3×3)",
-  "F3D.Assets.Hint": "Pick a prop, then click squares to place it (Esc or right-click stops). Click a placed prop to select it: R turns it, + / - resizes it, Delete removes it."
+  "F3D.Assets.Hint": "Pick a prop, then click squares to place it (Esc or right-click stops). Click a placed prop to select it: R turns it, + / - resizes it, Delete removes it.",
+  "F3D.WallConfig.Cut": "In the cutaway",
+  "F3D.WallConfig.CutAuto": "Automatic",
+  "F3D.WallConfig.CutUp": "Always up",
+  "F3D.WallConfig.CutDown": "Always cut",
+  "F3D.WallConfig.CutHint": "Keep an important wall up (or always lowered) whatever the camera does."
 }

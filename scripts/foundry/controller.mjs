@@ -179,6 +179,8 @@ export class Tactics3DController {
       onReleaseAll: () => canvas.tokens?.releaseAll(),
       onMoveToken: (id, cell, path, cost) => this._moveToken(id, cell, path, cost),
       onMoveModeChange: (on) => this.hud?.setMoveActive(on),
+      onCycleWalls: () => this.hud?.button("cutaway")?.click(),
+      onStepToken: (id, cell) => this._stepToken(id, cell),
       onToggleDoor: (id) => this._toggleDoor(id),
       onTokenContext: (id) => this._openTokenHUD(id),
       measure: (from, to) => this._measure(from, to),
@@ -429,6 +431,32 @@ export class Tactics3DController {
       Object.assign(u, { x: Math.round(cx - size / 2), y: Math.round(cy - size / 2), width: size, height: size });
     }
     await d.update(u);
+  }
+
+  /**
+   * One keyboard step (arrows / WASD, relative to the screen). Players stay within their range
+   * (walls, closed doors, enemies, and in combat the movement left this turn); the GM steps
+   * freely. A step in flight ignores key repeats.
+   */
+  async _stepToken(id, cell) {
+    if (this._stepping?.has(id)) return;
+    const g = this.view?.grid;
+    if (!g || cell.col < 0 || cell.row < 0 || cell.col >= g.cols || cell.row >= g.rows) return;
+    let cost = 1;
+    if (!game.user.isGM) {
+      const r = this._computeRange(id);
+      if (r) {
+        const e = r.reach.get(cell.row * g.cols + cell.col);
+        if (!e) return ui.notifications.warn(t("F3D.Notify.OutOfRange"));
+        cost = e.cost;
+      }
+    }
+    (this._stepping ??= new Set()).add(id);
+    try {
+      await this._moveToken(id, cell, null, cost);
+    } finally {
+      setTimeout(() => this._stepping.delete(id), 120);
+    }
   }
 
   /** Key of the current combat turn when this token is in the combat, else null. */
@@ -726,6 +754,7 @@ export class Tactics3DController {
   syncVisibility() {
     if (!this.view || !canvas.tokens) return;
     const isGM = game.user.isGM;
+    const owned = [];
     for (const doc of canvas.scene.tokens) {
       const placeable = canvas.tokens.get(doc.id);
       if (isGM) {
@@ -740,9 +769,12 @@ export class Tactics3DController {
       // a player must not see (falling back to !hidden would leak tokens from other floors).
       const visible = placeable ? (placeable.isVisible ?? placeable.visible) : false;
       this.view.setTokenVisibility(doc.id, !!visible && !doc.hidden, false);
+      if (placeable?.isOwner) owned.push(doc.id);
       // Perceived only through a special sense (tremorsense, blindsight...): a silhouette.
       this.view.setTokenDetected(doc.id, !!visible && !!placeable?.detectionFilter);
     }
+    // A player's own tokens clear the walls hiding them in the cutaway.
+    this.view.setImportantTokens(owned);
   }
 
   /* ---------------------------------------------------------------------------------------- */

@@ -33,6 +33,8 @@ export function wallData(doc) {
     // Doors have their own texture, separate from the walls ("fit": one image per door leaf).
     doorTexture: f3d.doorTexture || null,
     doorTextureMode: DOOR_TEXTURE_MODES.includes(f3d.doorTextureMode) ? f3d.doorTextureMode : null,
+    // Cutaway override: "up" (never lowered) or "down" (always lowered); null = automatic.
+    cutOverride: f3d.cut === "up" || f3d.cut === "down" ? f3d.cut : null,
   };
   w.kind = wallKind(w);
   return w;

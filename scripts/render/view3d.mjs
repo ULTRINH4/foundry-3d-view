@@ -1155,8 +1155,8 @@ export class View3D {
   /** Walls "up", "cutaway" (front walls of each room sink, The Sims style) or "down". */
   setCutMode(mode) {
     this.options.cutMode = normalizeCutMode(mode);
-    this._cutCheck = Infinity; // recompute on the next frame
-    this._cutKey = null;
+    this._cutDirty = true; // re-decide on the next frame, without the hold time
+    for (const [, w] of this.walls) w.cutChangedAt = -Infinity;
   }
 
   get cutMode() {
@@ -1164,17 +1164,35 @@ export class View3D {
   }
 
   /**
-   * Which walls the cutaway lowers right now. Recomputed when the camera moves (and twice a
-   * second for moving tokens); walls seen edge-on keep their previous state.
+   * Which walls the cutaway lowers right now. Calm by design:
+   *  - nothing changes while the camera moves; walls are re-decided once it has been still for
+   *    0.3 s (and twice a second after that, for moving tokens);
+   *  - inner walls follow the focus room: the selected token's, else the active combatant's,
+   *    else the last one (never the camera centre, so panning doesn't flip them);
+   *  - only the tokens that matter (selected, the viewer's own, the active combatant) cut the
+   *    walls hiding them, and a wall cut for a token keeps a margin before it rises again;
+   *  - a wall that just changed holds its state for 1.5 s;
+   *  - per-wall overrides ("always up" / "always cut") win.
    */
   _updateCutSet(dt) {
+    // Real time: holds and the settle delay must not stretch when the frame rate is low.
+    const now = this._clock ?? 0;
+    const cam = this.camera.position, tgt = this.controls.target;
+    // 0.1 precision: the orbit damping's last tiny drift doesn't count as moving
+    const key = [cam.x, cam.y, cam.z, tgt.x, tgt.z, this.camera.zoom ?? 1].map((v) => v.toFixed(1)).join(",");
+    if (key !== this._camKey) {
+      this._camKey = key;
+      this._camMovedAt = now;
+    }
     this._cutCheck = (this._cutCheck ?? Infinity) + dt;
-    const cam = this.camera.position;
-    const key = cam.x.toFixed(2) + "," + cam.y.toFixed(2) + "," + cam.z.toFixed(2) + (this._indoor ? "" : "!");
-    if (key === this._cutKey && this._cutCheck < 0.5) return;
-    if (this._cutCheck < 0.12) return; // throttle while the camera moves
-    this._cutKey = key;
+    const force = !this._cutSet || !this._indoor || this._cutDirty;
+    if (!force) {
+      if (now - (this._camMovedAt ?? -Infinity) < 0.3) return; // the camera is moving: keep the walls as they are
+      if (this._cutCheck < 0.5 && this._cutDoneKey === key) return;
+    }
     this._cutCheck = 0;
+    this._cutDoneKey = key;
+    this._cutDirty = false;
     if (!this._indoor) {
       // Rooms per level, from every drawn wall (doors included, open or not).
       const byLevel = new Map();
@@ -1184,43 +1202,83 @@ export class View3D {
         byLevel.get(lv).push(w.data);
       }
       this._indoor = new Map([...byLevel].map(([lv, list]) => [lv, roomMap(list, this.grid)]));
+      this._lastFocus = null;
     }
-    const camCanvas = worldToCanvas(this.grid, cam.x, cam.z);
-    // Rooms in focus (their inner walls may sink): where the selected tokens stand, else the
-    // room at the centre of the view.
-    const focusPts = [];
-    for (const [, t] of this.tokens) if (t.ring.visible && t.group.visible) focusPts.push(worldToCanvas(this.grid, t.group.position.x, t.group.position.z));
-    if (!focusPts.length) focusPts.push(worldToCanvas(this.grid, this.controls.target.x, this.controls.target.z));
-    const focusByLevel = new Map();
-    for (const [lv, rooms] of this._indoor) {
-      const set = new Set();
-      for (const p of focusPts) {
-        const col = Math.floor((p.x - this.grid.sceneX) / this.grid.size), row = Math.floor((p.y - this.grid.sceneY) / this.grid.size);
-        if (col >= 0 && row >= 0 && col < this.grid.cols && row < this.grid.rows && rooms[row * this.grid.cols + col] > 0) set.add(rooms[row * this.grid.cols + col]);
+    const g = this.grid;
+    // An orthographic (tactics) camera looks along one direction: decide from a point far along
+    // it, so panning doesn't change which side of a wall faces the camera.
+    const eye = this.camera.isOrthographicCamera
+      ? tgt.clone().add(cam.clone().sub(tgt).normalize().multiplyScalar(500))
+      : cam;
+    const camCanvas = worldToCanvas(g, eye.x, eye.z);
+    const roomAtToken = (t, rooms) => {
+      const p = worldToCanvas(g, t.group.position.x, t.group.position.z);
+      const col = Math.floor((p.x - g.sceneX) / g.size), row = Math.floor((p.y - g.sceneY) / g.size);
+      return col >= 0 && row >= 0 && col < g.cols && row < g.rows ? rooms[row * g.cols + col] : 0;
+    };
+    // Focus: selected tokens, else the active combatant, else keep the last focus.
+    let focusTokens = [...this.tokens.values()].filter((t) => t.ring.visible && t.group.visible);
+    if (!focusTokens.length && this.activeTokenId) {
+      const a = this.tokens.get(this.activeTokenId);
+      if (a?.group.visible) focusTokens = [a];
+    }
+    let focusByLevel = this._lastFocus ?? new Map();
+    if (focusTokens.length) {
+      focusByLevel = new Map();
+      for (const [lv, rooms] of this._indoor) {
+        const set = new Set();
+        for (const t of focusTokens) {
+          const r = roomAtToken(t, rooms);
+          if (r > 0) set.add(r);
+        }
+        focusByLevel.set(lv, set);
       }
-      focusByLevel.set(lv, set);
+      this._lastFocus = focusByLevel;
     }
     const prev = this._cutSet ?? new Set();
-    const next = new Set();
+    const want = new Set();
     const segs = [];
     for (const [id, w] of this.walls) {
       if (!this._levelVisible(w.data.levelIndex)) continue;
+      const override = w.data.cutOverride;
+      if (override === "down") want.add(id);
+      if (override) continue;
       const rooms = this._indoor.get(w.data.levelIndex ?? 0);
-      const d = rooms ? wallCutDecision(w.data.c, camCanvas, rooms, this.grid, { focusRooms: focusByLevel.get(w.data.levelIndex ?? 0) }) : false;
-      if (d === true || (d === null && prev.has(id))) next.add(id);
+      const d = rooms ? wallCutDecision(w.data.c, camCanvas, rooms, g, { focusRooms: focusByLevel.get(w.data.levelIndex ?? 0) ?? new Set() }) : false;
+      if (d === true || (d === null && prev.has(id))) want.add(id);
       if (w.box) {
-        const hx = (Math.cos(w.box.angle) * w.box.length) / 2, hz = (-Math.sin(w.box.angle) * w.box.length) / 2;
-        segs.push({ id, ax: w.box.cx - hx, az: w.box.cz - hz, bx: w.box.cx + hx, bz: w.box.cz + hz, top: w.box.top });
+        // A wall already cut for a token keeps a margin (longer, taller) before it rises again.
+        const m = prev.has(id) ? 0.35 : 0;
+        const hx = (Math.cos(w.box.angle) * (w.box.length / 2 + m)), hz = (-Math.sin(w.box.angle) * (w.box.length / 2 + m));
+        segs.push({ id, ax: w.box.cx - hx, az: w.box.cz - hz, bx: w.box.cx + hx, bz: w.box.cz + hz, top: w.box.top + (m ? 0.3 : 0) });
       }
     }
-    // Walls hiding a visible token sink too (maps without closed rooms).
+    // Walls hiding a token that matters (selected, the viewer's own, the active combatant).
     const pts = [];
-    for (const [, t] of this.tokens) {
+    for (const [id, t] of this.tokens) {
       if (!t.group.visible) continue;
+      if (!(t.ring.visible || id === this.activeTokenId || this.importantTokens?.has(id))) continue;
       pts.push({ x: t.group.position.x, y: t.group.position.y + 0.45, z: t.group.position.z });
     }
-    for (const id of occludingWalls(segs, pts, cam)) next.add(id);
+    for (const id of occludingWalls(segs, pts, eye)) want.add(id);
+    // A wall that just changed holds its state for a moment.
+    const next = new Set();
+    for (const [id, w] of this.walls) {
+      const was = prev.has(id), will = want.has(id);
+      const pinned = !!w.data.cutOverride;
+      if (was !== will && !pinned && now - (w.cutChangedAt ?? -Infinity) < 1.5) {
+        if (was) next.add(id);
+        continue;
+      }
+      if (was !== will) w.cutChangedAt = now;
+      if (will) next.add(id);
+    }
     this._cutSet = next;
+  }
+
+  /** Tokens whose walls the cutaway clears even when not selected (a player's own tokens). */
+  setImportantTokens(ids) {
+    this.importantTokens = new Set(ids ?? []);
   }
 
   /** Light caps on top of lowered walls (the cut edge, like The Sims). */
@@ -2279,6 +2337,7 @@ export class View3D {
     const rawDt = Math.max(0, (now - this._last) / 1000);
     const dt = Math.min(0.1, rawDt);
     this._last = now;
+    this._clock = (this._clock ?? 0) + rawDt; // real elapsed time (dt is capped for animations)
     if (this._rotAnim) {
       const step = Math.sign(this._rotAnim.left) * Math.min(Math.abs(this._rotAnim.left), dt * Math.PI * 1.6);
       this._rotateCamera(step);
@@ -2379,11 +2438,16 @@ export class View3D {
     for (const [id, w] of this.walls) {
       if (w.door) w.door.pivot.rotation.y += (w.door.target - w.door.pivot.rotation.y) * k;
       const low = Math.min(1, this.options.cutawayHeight / (w.height || 1));
-      const down = mode === CUT_MODES.DOWN || (mode === CUT_MODES.CUTAWAY && this._cutSet?.has(id));
-      const goal = down ? low : 1;
-      if (Math.abs(goal - w.cut) > 1e-3) {
-        w.cut += (goal - w.cut) * k;
-        if (Math.abs(goal - w.cut) <= 1e-3) w.cut = goal;
+      const down = mode === CUT_MODES.DOWN ? w.data.cutOverride !== "up" : mode === CUT_MODES.CUTAWAY && !!this._cutSet?.has(id);
+      // Ease the wall down or up over ~0.4 s (no snapping).
+      w.cutT ??= w.cut < 0.999 ? 1 : 0;
+      const goalT = down ? 1 : 0;
+      const goal = 1 - (1 - low) * (w.cutT * w.cutT * (3 - 2 * w.cutT));
+      if (w.cutT !== goalT || Math.abs(goal - w.cut) > 1e-3) {
+        const step = Math.min(1, dt / 0.4);
+        w.cutT = goalT > w.cutT ? Math.min(goalT, w.cutT + step) : Math.max(goalT, w.cutT - step);
+        const e = w.cutT * w.cutT * (3 - 2 * w.cutT);
+        w.cut = 1 - (1 - low) * e;
         if (w.instanced) this._writeWallMatrix(w);
         else if (w.applyCut) w.applyCut(w.cut);
         else w.mesh.scale.y = w.height * w.cut;

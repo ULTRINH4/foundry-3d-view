@@ -91,6 +91,13 @@ describe("helpers", () => {
     // Tactics diagonal (45°): still a single grid step
     const s = cursorStep("up", Math.PI / 4);
     expect(Math.abs(s.dc) + Math.abs(s.dr)).toBe(1);
+    // ...and turning 180° from a diagonal flips it (ties broken the same way)
+    for (const yaw of [Math.PI / 4, (3 * Math.PI) / 4, -Math.PI / 4, Math.PI / 4 + 1e-12]) {
+      for (const dir of ["up", "right"]) {
+        const a = cursorStep(dir, yaw), b = cursorStep(dir, yaw + Math.PI);
+        expect([a.dc + b.dc, a.dr + b.dr]).toEqual([0, 0]);
+      }
+    }
   });
 });
 

@@ -61,8 +61,15 @@ export function injectWallConfig(app, html) {
         <input type="number" name="${FLAG("textureScale")}" value="${doc.getFlag(MODULE_ID, "textureScale") ?? ""}" step="0.25" min="0.25" placeholder="${t("F3D.WallConfig.TextureScale")}"></div>
       <p class="hint">${t("F3D.WallConfig.TextureFitHint")}</p>
     </div>`;
+  const cut = doc.getFlag(MODULE_ID, "cut") ?? "";
+  const cutRow = `
+    <div class="form-group">
+      <label>${t("F3D.WallConfig.Cut")}</label>
+      <div class="form-fields">${select(FLAG("cut"), cut, [["", t("F3D.WallConfig.CutAuto")], ["up", t("F3D.WallConfig.CutUp")], ["down", t("F3D.WallConfig.CutDown")]])}</div>
+      <p class="hint">${t("F3D.WallConfig.CutHint")}</p>
+    </div>`;
   fieldset.innerHTML = `
-    <legend>${t("F3D.WallConfig.Legend")}</legend>${textureRows}
+    <legend>${t("F3D.WallConfig.Legend")}</legend>${textureRows}${cutRow}
     <div class="form-group">
       <label>${t("F3D.WallConfig.Height")}</label>
       <div class="form-fields">

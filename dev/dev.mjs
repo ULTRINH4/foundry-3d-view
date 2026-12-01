@@ -269,6 +269,12 @@ interaction = createInteraction(view, {
   canMoveAnywhere: () => !playerView,
   onBlocked: () => (document.getElementById("dev-status").textContent = "Out of range"),
   onMoveModeChange: (on) => hud.setMoveActive(on),
+  onCycleWalls: () => hud.button("cutaway").click(),
+  onStepToken: (id, cell) => {
+    const r = computeRange(id);
+    if (r && !r.reach.has(cell.row * model.grid.cols + cell.col)) return;
+    moveToken(id, cell);
+  },
   measure: (a, b) => {
     const dh = getHeight(model.heights, b.col, b.row) - getHeight(model.heights, a.col, a.row);
     return formatDistance(gridSquares(a, b, DIAGONALS.ALTERNATING_1), model.grid.distance, "ft", dh);
@@ -697,6 +703,93 @@ async function runSelfTest() {
   r.detectedSilhouette = gob.outline?.visible && gob.card.material.color.getHex() === 0x1a1a1a;
   view.setTokenDetected("goblin", false);
   r.detectedRestores = !gob.outline.visible && gob.card.material.color.getHex() === 0xffffff;
+
+  // 8j. calm cutaway: nothing changes while the camera moves; panning doesn't move the focus;
+  // a wall that just changed holds; per-wall overrides; C cycles the wall modes
+  {
+    // 100 ms steps: the loop's longest frame, so few renders cover the hold times
+    const tick = (n) => { for (let i = 0; i < n; i++) view._loop(view._last + 100); };
+    controlled.clear();
+    refreshVisibility();
+    for (let i = 0; i < 3 && hud.state.cutMode !== "cutaway"; i++) hud.button("cutaway").click();
+    // the tactics (orthographic) camera: panning keeps the view direction
+    const camWas = view.cameraMode;
+    view.setCameraMode("tactics");
+    view.resetCamera();
+    tick(50);
+    const snap = () => [...view.walls].filter(([, w]) => w.cut < 0.6).map(([id]) => id).sort().join(",");
+    const before = snap();
+    // pan across the map for a while: the cut set must not change mid-move
+    let changedWhileMoving = false;
+    for (let i = 0; i < 12; i++) {
+      view.controls.target.x += 0.6;
+      view.camera.position.x += 0.6;
+      view._loop(view._last + 100);
+      if (snap() !== before) changedWhileMoving = true;
+    }
+    r.cutawayStillWhileCameraMoves = !changedWhileMoving;
+    tick(20); // settle
+    const afterPan = snap();
+    r.cutawayPanKeepsFocus = afterPan === before; // no selection: panning doesn't change the focus room
+    view.controls.target.x -= 7.2;
+    view.camera.position.x -= 7.2;
+    tick(10);
+    // override: a wall that is cut stays up when pinned "up"
+    const cutId = [...view.walls].find(([, w]) => w.cut < 0.6 && !w.door)?.[0];
+    if (cutId) {
+      const wd = model.walls.find((w) => w.id === cutId);
+      view.upsertWall({ ...wd, cutOverride: "up" });
+      tick(14);
+      r.cutawayOverrideUp = view.walls.get(cutId).cut > 0.95;
+      view.upsertWall({ ...wd });
+      tick(27);
+    } else r.cutawayOverrideUp = false;
+    // hold: turn around (walls swap), turn back at once: they wait 1.5 s before swapping back
+    const settled = snap();
+    view.rotateBy(180, { animate: false });
+    tick(10); // 1 s: past the settle time, walls swap
+    const swapped = snap();
+    view.rotateBy(-180, { animate: false });
+    tick(7); // 0.66 s later: still held
+    const held = snap();
+    tick(30); // 3 s: back to the first set
+    const back = snap();
+    // (a wall cut for a token may stay up afterwards: the hysteresis margin only applies to walls
+    // already cut, so "back" can differ from "settled" by such walls; what matters is the hold)
+    r.cutawayHoldsAfterChange = swapped !== settled && held === swapped && back !== swapped;
+    // C cycles the modes
+    interaction.setHovering(true);
+    const kc = (code) => window.dispatchEvent(new KeyboardEvent("keydown", { code, key: code.slice(-1).toLowerCase(), bubbles: true }));
+    const m0 = view.cutMode;
+    kc("KeyC");
+    r.keyCCyclesWalls = view.cutMode !== m0;
+    kc("KeyC");
+    kc("KeyC");
+    r.keyCBackToCutaway = view.cutMode === m0;
+    // arrows / WASD outside move mode: one square, relative to the screen
+    controlled.clear();
+    controlled.add("hero");
+    refreshVisibility();
+    const heroT = model.tokens.find((tk) => tk.id === "hero");
+    const at = () => ({ c: Math.round((heroT.x - model.grid.sceneX) / model.grid.size), r: Math.round((heroT.y - model.grid.sceneY) / model.grid.size) });
+    const p0 = at();
+    kc("KeyW");
+    const p1 = at();
+    const d1 = { c: p1.c - p0.c, r: p1.r - p0.r };
+    kc("KeyS");
+    view.rotateBy(180, { animate: false });
+    kc("KeyW");
+    const p2 = at();
+    const d2 = { c: p2.c - p0.c, r: p2.r - p0.r };
+    kc("KeyS");
+    view.rotateBy(-180, { animate: false });
+    r.wasdStepsOneSquare = Math.abs(d1.c) + Math.abs(d1.r) === 1;
+    r.wasdFollowsScreen = d2.c === -d1.c && d2.r === -d1.r;
+    interaction.setHovering(false);
+    controlled.clear();
+    refreshVisibility();
+    view.setCameraMode(camWas);
+  }
 
   // 8h. 3D assets: panel with thumbnails, place, scatter, select + turn / resize / delete
   {

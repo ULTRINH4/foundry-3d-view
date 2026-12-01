@@ -8,7 +8,9 @@
  *    mouse, or the arrow keys / WASD (relative to the camera, which follows it); a yellow arrow
  *    shows the path. Click or Enter on a blue square: the token walks there and move mode ends.
  *    Esc, right-click or M leave move mode.
- *  - outside move mode a click on the floor does nothing (no accidental moves)
+ *  - outside move mode a click on the floor does nothing (no accidental moves); arrows / WASD
+ *    step the selected tokens one square, relative to the screen ("up" = away from the camera)
+ *  - C: walls up / cutaway / down
  *  - click a door: open/close it; Q/E: rotate the camera
  *  - right-click on one of your tokens: Foundry's Token HUD; right-click elsewhere: release
  * Dragging still moves the camera. The adapter (Foundry or the dev page) decides what each action
@@ -37,6 +39,9 @@ const KEYS = {
  * @param {()=>void} [o.onBlocked]                      a move outside the range was refused
  * @param {(id:string)=>void} [o.onTokenContext]        right-click on a token
  * @param {(on:boolean)=>void} [o.onMoveModeChange]     move mode turned on/off (toolbar button)
+ * @param {()=>void} [o.onCycleWalls]                  C: walls up / cutaway / down
+ * @param {(id:string, cell:{col:number,row:number})=>void} [o.onStepToken]  arrows/WASD outside move mode:
+ *   one square in the direction of the screen ("up" = away from the camera)
  */
 export function createInteraction(view, o) {
   const canvas = view.renderer.domElement;
@@ -259,7 +264,24 @@ export function createInteraction(view, o) {
       setMoveMode(moving() ? null : id);
       return;
     }
-    if (!moving()) return; // arrows, Enter and Esc outside move mode stay Foundry's
+    if (ev.code === "KeyC" && o.onCycleWalls) {
+      take();
+      o.onCycleWalls();
+      return;
+    }
+    if (!moving()) {
+      // Arrows / WASD step the selected tokens one square, following the screen's orientation.
+      const step = KEYS[ev.code];
+      if (step && selectedId() && o.onStepToken) {
+        take();
+        const { dc, dr } = cursorStep(step, view.cameraYaw());
+        for (const id of o.getControlled()) {
+          const c = tokenCell(id);
+          if (c) o.onStepToken(id, { col: c.col + dc, row: c.row + dr });
+        }
+      }
+      return; // Enter and Esc outside move mode stay Foundry's
+    }
     const dir = KEYS[ev.code];
     if (dir) {
       take();

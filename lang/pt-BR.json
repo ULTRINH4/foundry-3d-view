@@ -244,5 +244,10 @@
   "F3D.HUD.Assets": "Assets 3D",
   "F3D.Assets.Title": "Assets 3D",
   "F3D.Assets.Scatter": "Espalhar (3×3)",
-  "F3D.Assets.Hint": "Escolha um asset e clique nas casas para colocar (Esc ou botão direito para). Clique num asset colocado para selecionar: R gira, + / - muda o tamanho, Delete apaga."
+  "F3D.Assets.Hint": "Escolha um asset e clique nas casas para colocar (Esc ou botão direito para). Clique num asset colocado para selecionar: R gira, + / - muda o tamanho, Delete apaga.",
+  "F3D.WallConfig.Cut": "No corte",
+  "F3D.WallConfig.CutAuto": "Automático",
+  "F3D.WallConfig.CutUp": "Sempre em pé",
+  "F3D.WallConfig.CutDown": "Sempre cortada",
+  "F3D.WallConfig.CutHint": "Mantém uma parede importante em pé (ou sempre baixa), não importa o que a câmera faça."
 }
