@@ -22,6 +22,7 @@ import { FoundryLightSampler } from "./light-sampler.mjs";
 import { resolveSceneStyle } from "../core/library.mjs";
 import { templateData, templatePolygon, barInfo } from "../core/templates.mjs";
 import { sceneStyleFlags } from "./scene-config.mjs";
+import { openSettingsMenu } from "./settings-menu.mjs";
 import { reachable, attackRing, wallBlocker, diagonalCostFor, tokenAnchorCell, tokenPositionForCell, tokenCellKeys, remainingMove } from "../core/movement.mjs";
 
 const t = (key) => game.i18n.localize(key);
@@ -111,6 +112,8 @@ export class Tactics3DController {
     this._hudTimer = setInterval(() => {
       const hud = canvas.tokens?.hud ?? canvas.hud?.token;
       if (hud?.rendered && hud.object) this._positionTokenHUD(hud);
+      // the toolbar steps aside while Foundry's Token HUD is open over the view
+      this.overlay?.classList.toggle("f3d-yield", !!(hud?.rendered && hud.object));
     }, 100);
     this._visTimer = setInterval(() => {
       this.syncVisibility();
@@ -162,6 +165,9 @@ export class Tactics3DController {
       onHeightsChanged: (h) => this._queueSaveHeights(h),
       onClose: () => this.close(),
       onToggleAssets: game.user.isGM ? () => this.assets?.toggle() : undefined,
+      showWelcome: !game.settings.get(MODULE_ID, "seenWelcome"),
+      onWelcomeDone: () => game.settings.set(MODULE_ID, "seenWelcome", true),
+      onOpenSettings: () => openSettingsMenu(),
       onToggleMove: () => this.interaction?.toggleMoveMode(),
       confirm: (msg) => confirmDialog(msg),
     });
@@ -544,7 +550,7 @@ export class Tactics3DController {
       let name = null, bars = [];
       try {
         const can = (mode) => (typeof p._canViewMode === "function" ? p._canViewMode(mode) : false);
-        const secret = doc.disposition === CONST.TOKEN_DISPOSITIONS.SECRET && !doc.isOwner;
+        const secret = doc.disposition === CONST.TOKEN_DISPOSITIONS?.SECRET && !doc.isOwner;
         if (!secret && can(doc.displayName)) name = doc.name;
         if (!secret && doc.actor && can(doc.displayBars)) {
           bars = ["bar1", "bar2"].map((b, i) => {

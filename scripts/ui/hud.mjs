@@ -23,6 +23,9 @@ const BRUSHES = [1, 3, 5];
  * @param {{cutMode?:string, cutaway?:boolean, showRoofs?:boolean}} [o.initial]
  * @param {()=>{x:number,y:number}|null} [o.getFocus]
  * @param {()=>boolean} [o.onToggleAssets]  GM asset panel (returns whether it is open now)
+ * @param {boolean} [o.showWelcome]         first time: show the welcome card
+ * @param {()=>void} [o.onWelcomeDone]
+ * @param {()=>void} [o.onOpenSettings]     gear button: the "Configure 3D View" window
  * @param {()=>void} [o.onToggleMove]   toolbar Move button (move mode for the selected token)
  * @param {()=>void} [o.onClose]
  * @param {(msg:string)=>Promise<boolean>} [o.confirm]
@@ -139,12 +142,78 @@ export function createHud(root, o) {
     sel.addEventListener("change", () => view.setLevelCutoff(sel.value === "all" ? Infinity : Number(sel.value)));
     camGroup.appendChild(sel);
   }
-  bar.appendChild(camGroup);
+  // Three clear groups: Play (move, help), Camera, Walls & view.
+  const playGroup = el("div", "f3d-group");
+  playGroup.dataset.label = t("F3D.HUD.Group.Play");
+  camGroup.dataset.label = t("F3D.HUD.Group.Camera");
+  const viewGroup = el("div", "f3d-group");
+  viewGroup.dataset.label = t("F3D.HUD.Group.View");
+  if (moveBtn) playGroup.append(moveBtn);
+  const helpBtn = button("fa-solid fa-circle-question", t("F3D.HUD.Help"), () => toggleHelp());
+  helpBtn.dataset.key = "help";
+  playGroup.append(helpBtn);
+  if (o.onOpenSettings) {
+    const gear = button("fa-solid fa-gear", t("F3D.SettingsMenu.Title"), () => o.onOpenSettings());
+    gear.dataset.key = "settings";
+    playGroup.append(gear);
+  }
+  for (const key of ["cutaway", "showRoofs", "spriteFacing"]) {
+    const b = camGroup.querySelector(`[data-key="${key}"]`);
+    if (b) viewGroup.append(b);
+  }
+  bar.append(playGroup, camGroup, viewGroup);
+
+  // Shortcuts panel ("?") and the first-time welcome card
+  let helpPanel = null;
+  const SHORTCUTS = [
+    ["Q / E", "rotate"], ["C", "walls"], ["M", "move"], ["W A S D / ← ↑ → ↓", "step"], ["Enter", "confirm"], ["Esc", "cancel"],
+    ["T", "target"], ["F3D.Help.RightClick", "hud"], ["F3D.Help.Drag", "pan"], ["F3D.Help.Wheel", "zoom"], ["Shift + V", "toggle"],
+    ...(o.isGM ? [["R · + / − · Delete", "assets"]] : []),
+  ];
+  const keyLabel = (k) => (k.startsWith("F3D.") ? t(k) : k);
+  function toggleHelp(on = !helpPanel) {
+    helpPanel?.remove();
+    helpPanel = null;
+    helpBtn.classList.toggle("active", !!on);
+    if (!on) return;
+    helpPanel = el("div", "f3d-panel f3d-help");
+    helpPanel.innerHTML = `
+      <header><strong>${t("F3D.Help.Title")}</strong><button type="button" class="f3d-panel-close" aria-label="${t("F3D.HUD.Close")}"><i class="fa-solid fa-xmark"></i></button></header>
+      <dl>${SHORTCUTS.map(([k, id]) => `<dt><kbd>${keyLabel(k)}</kbd></dt><dd>${t(`F3D.Help.${id}`)}</dd>`).join("")}</dl>`;
+    helpPanel.querySelector(".f3d-panel-close").addEventListener("click", () => toggleHelp(false));
+    root.appendChild(helpPanel);
+  }
+  let welcome = null;
+  if (o.showWelcome) {
+    welcome = el("div", "f3d-panel f3d-welcome");
+    welcome.innerHTML = `
+      <header><strong>${t("F3D.Welcome.Title")}</strong></header>
+      <ol>${[1, 2, 3, 4, 5].map((i) => `<li>${t(`F3D.Welcome.Tip${i}`)}</li>`).join("")}</ol>
+      <footer><button type="button" class="f3d-welcome-ok">${t("F3D.Welcome.Ok")}</button></footer>`;
+    welcome.querySelector(".f3d-welcome-ok").addEventListener("click", () => {
+      welcome.remove();
+      welcome = null;
+      o.onWelcomeDone?.();
+    });
+    root.appendChild(welcome);
+  }
 
   let paintGroup = null;
   let onKey = null;
   if (o.isGM) {
-    paintGroup = el("div", "f3d-group f3d-paint");
+    // GM drawer: the building tools stay folded away until asked for
+    const gmGroup = el("div", "f3d-group");
+    gmGroup.dataset.label = t("F3D.HUD.Group.GM");
+    const gmBtn = button("fa-solid fa-screwdriver-wrench", t("F3D.HUD.GMTools"), (b) => {
+      const open = !bar.classList.contains("f3d-gm-open");
+      bar.classList.toggle("f3d-gm-open", open);
+      b.classList.toggle("active", open);
+    });
+    gmBtn.dataset.key = "gm";
+    gmGroup.append(gmBtn);
+    bar.appendChild(gmGroup);
+    paintGroup = el("div", "f3d-group f3d-paint f3d-gm");
+    paintGroup.dataset.label = t("F3D.HUD.Group.Build");
     const stepLabel = el("span", "f3d-step");
     stepLabel.textContent = `${t("F3D.HUD.Step")}: ${o.step} ${o.unitLabel ?? ""}`.trim();
     const paintBtn = button("fa-solid fa-mountain", t("F3D.HUD.PaintHeights"), (b) => {
@@ -231,7 +300,7 @@ export function createHud(root, o) {
   }
 
   if (o.onClose) {
-    const closeGroup = el("div", "f3d-group");
+    const closeGroup = el("div", "f3d-group f3d-group-close");
     closeGroup.appendChild(button("fa-solid fa-xmark", t("F3D.HUD.Close"), () => o.onClose(), "f3d-close"));
     bar.appendChild(closeGroup);
   }
@@ -244,8 +313,11 @@ export function createHud(root, o) {
     button: (key) => bar.querySelector(`[data-key="${key}"]`),
     /** Light up the Move button while move mode is on. */
     setMoveActive: (on) => moveBtn?.classList.toggle("active", !!on),
+    toggleHelp,
     destroy: () => {
       if (onKey) window.removeEventListener("keydown", onKey, true);
+      helpPanel?.remove();
+      welcome?.remove();
       bar.remove();
     },
   };

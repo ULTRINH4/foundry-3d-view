@@ -879,6 +879,27 @@ async function runSelfTest() {
     for (let i = 0; i < 3 && hud.state.cutMode !== "up"; i++) hud.button("cutaway").click();
   }
 
+  // 8l. interface: captioned groups, GM drawer, shortcuts panel
+  {
+    const bar = hud.element;
+    r.toolbarGroups = bar.querySelectorAll(".f3d-group[data-label]").length >= 4;
+    r.viewGroupHasWalls = hud.button("cutaway").parentElement !== hud.button("topDown").parentElement && hud.button("move").parentElement === hud.button("help").parentElement;
+    const shown = (key) => !!hud.button(key).offsetParent;
+    const wasOpen = bar.classList.contains("f3d-gm-open");
+    if (wasOpen) hud.button("gm").click();
+    r.gmDrawerFolded = !shown("painting");
+    hud.button("gm").click();
+    r.gmDrawerOpens = shown("painting") && shown("undo");
+    hud.button("gm").click();
+    hud.button("painting").click();
+    r.gmDrawerStaysWhilePainting = shown("painting");
+    hud.button("painting").click();
+    hud.toggleHelp(true);
+    r.helpPanel = overlay.querySelectorAll(".f3d-help kbd").length >= 10;
+    hud.toggleHelp(false);
+    r.helpPanelCloses = !overlay.querySelector(".f3d-help");
+  }
+
   // 8h. 3D assets: panel with thumbnails, place, scatter, select + turn / resize / delete
   {
     hud.button("assets").click();

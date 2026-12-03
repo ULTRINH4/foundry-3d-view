@@ -6,6 +6,7 @@ import { Tactics3DController } from "./foundry/controller.mjs";
 import { injectWallConfig, openBulkWallDialog } from "./foundry/wall-config.mjs";
 import { installLibraryButtons, injectSettingsButtons } from "./foundry/library-picker.mjs";
 import { injectSceneConfig } from "./foundry/scene-config.mjs";
+import { settingsMenuClass, openSettingsMenu } from "./foundry/settings-menu.mjs";
 import { injectTokenHudButton } from "./foundry/base-picker.mjs";
 import { TOKEN_BASES } from "./core/library.mjs";
 import { injectTokenConfig } from "./foundry/token-config.mjs";
@@ -19,7 +20,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.WallHeight.Name",
     hint: "F3D.Settings.WallHeight.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Number,
     default: 1.5,
     range: { min: 0.25, max: 10, step: 0.25 },
@@ -28,7 +29,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.HeightStep.Name",
     hint: "F3D.Settings.HeightStep.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Number,
     default: 0.5,
     range: { min: 0.1, max: 4, step: 0.1 },
@@ -38,7 +39,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.WallMode.Name",
     hint: "F3D.Settings.WallMode.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     choices: {
       map: "F3D.Settings.WallMode.Map",
@@ -52,7 +53,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.WallTexture.Name",
     hint: "F3D.Settings.WallTexture.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     filePicker: "image",
     default: "",
@@ -62,7 +63,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.DoorTexture.Name",
     hint: "F3D.Settings.DoorTexture.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     filePicker: "image",
     default: "",
@@ -72,18 +73,28 @@ Hooks.once("init", () => {
     name: "F3D.Settings.WallTextureScale.Name",
     hint: "F3D.Settings.WallTextureScale.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Number,
     default: 1,
     range: { min: 0.25, max: 4, step: 0.25 },
     onChange: restyle,
+  });
+  game.settings.register(MODULE_ID, "seenWelcome", { scope: "client", config: false, type: Boolean, default: false });
+  // One tabbed window instead of a long list in Foundry's module settings
+  game.settings.registerMenu?.(MODULE_ID, "configure", {
+    name: "F3D.SettingsMenu.Title",
+    label: "F3D.SettingsMenu.Open",
+    hint: "F3D.SettingsMenu.Hint",
+    icon: "fa-solid fa-cube",
+    type: settingsMenuClass(),
+    restricted: false,
   });
   // Token bases (world defaults; each token can override in its Token config)
   game.settings.register(MODULE_ID, "tokenBase", {
     name: "F3D.Settings.TokenBase.Name",
     hint: "F3D.Settings.TokenBase.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     choices: Object.fromEntries(TOKEN_BASES.map((k) => [k, `F3D.TokenBase.${k}`])),
     default: "mini",
@@ -93,7 +104,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.TokenBaseColor.Name",
     hint: "F3D.Settings.TokenBaseColor.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     choices: { disposition: "F3D.BaseColor.disposition", art: "F3D.BaseColor.art", neutral: "F3D.BaseColor.neutral" },
     default: "disposition",
@@ -103,7 +114,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.TokenBaseHeight.Name",
     hint: "F3D.Settings.TokenBaseHeight.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     choices: { low: "F3D.BaseHeight.low", normal: "F3D.BaseHeight.normal", tall: "F3D.BaseHeight.tall" },
     default: "normal",
@@ -113,7 +124,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.WorldBases.Name",
     hint: "F3D.Settings.WorldBases.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     default: "",
   });
@@ -121,7 +132,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.labels3d.Name",
     hint: "F3D.Settings.labels3d.Hint",
     scope: "client",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: true,
     onChange: () => controller._syncLabels?.(),
@@ -130,7 +141,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.followLevel.Name",
     hint: "F3D.Settings.followLevel.Hint",
     scope: "client",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: true,
   });
@@ -140,7 +151,7 @@ Hooks.once("init", () => {
       name: `F3D.Settings.${key}.Name`,
       hint: `F3D.Settings.${key}.Hint`,
       scope: "client",
-      config: true,
+      config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
       type: Boolean,
       default: def,
       onChange: (v) => controller.view?.setAmbienceOptions({ [key]: v }),
@@ -150,7 +161,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.WallTextureFit.Name",
     hint: "F3D.Settings.WallTextureFit.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     choices: { repeat: "F3D.TextureFit.repeat", height: "F3D.TextureFit.height" },
     default: "repeat",
@@ -160,7 +171,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.DoorTextureMode.Name",
     hint: "F3D.Settings.DoorTextureMode.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     choices: { fit: "F3D.DoorTextureMode.fit", repeat: "F3D.DoorTextureMode.repeat" },
     default: "fit",
@@ -170,7 +181,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.WindowTexture.Name",
     hint: "F3D.Settings.WindowTexture.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     filePicker: "image",
     default: "",
@@ -180,7 +191,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.WindowOpenings.Name",
     hint: "F3D.Settings.WindowOpenings.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: true,
     onChange: restyle,
@@ -189,7 +200,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.InvisibleWalls.Name",
     hint: "F3D.Settings.InvisibleWalls.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     choices: { glass: "F3D.Settings.InvisibleWalls.Glass", hide: "F3D.Settings.InvisibleWalls.Hide" },
     default: "glass",
@@ -199,7 +210,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.GlassTexture.Name",
     hint: "F3D.Settings.GlassTexture.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     filePicker: "image",
     default: "",
@@ -209,7 +220,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.UseLevelHeight.Name",
     hint: "F3D.Settings.UseLevelHeight.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: false,
     onChange: restyle,
@@ -218,7 +229,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.ShowGrid.Name",
     hint: "F3D.Settings.ShowGrid.Hint",
     scope: "client",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: true,
   });
@@ -226,7 +237,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.Fog3d.Name",
     hint: "F3D.Settings.Fog3d.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: true,
   });
@@ -234,7 +245,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.FoundryLighting.Name",
     hint: "F3D.Settings.FoundryLighting.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: true,
   });
@@ -242,7 +253,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.CombatFollow.Name",
     hint: "F3D.Settings.CombatFollow.Hint",
     scope: "client",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: true,
   });
@@ -250,7 +261,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.MirrorAnimations.Name",
     hint: "F3D.Settings.MirrorAnimations.Hint",
     scope: "client",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: true,
   });
@@ -258,7 +269,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.LimitMovement.Name",
     hint: "F3D.Settings.LimitMovement.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: true,
   });
@@ -266,7 +277,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.MoveRange.Name",
     hint: "F3D.Settings.MoveRange.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Number,
     default: 6,
     range: { min: 1, max: 30, step: 1 },
@@ -275,7 +286,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.AttackRange.Name",
     hint: "F3D.Settings.AttackRange.Hint",
     scope: "world",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Number,
     default: 1,
     range: { min: 0, max: 20, step: 1 },
@@ -284,7 +295,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.Portraits.Name",
     hint: "F3D.Settings.Portraits.Hint",
     scope: "client",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
     default: false,
     onChange: (v) => controller.view?.setPortraits(v),
@@ -295,7 +306,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.CameraMode.Name",
     hint: "F3D.Settings.CameraMode.Hint",
     scope: "client",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     choices: { free: "F3D.Settings.CameraMode.Free", tactics: "F3D.Settings.CameraMode.Tactics" },
     default: "tactics",
@@ -304,7 +315,7 @@ Hooks.once("init", () => {
     name: "F3D.Settings.SpriteFacing.Name",
     hint: "F3D.Settings.SpriteFacing.Hint",
     scope: "client",
-    config: true,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
     choices: {
       camera: "F3D.HUD.Facing.camera",
@@ -340,6 +351,8 @@ Hooks.once("ready", () => {
       toggle: () => controller.toggle(),
       /** Export the built-in 3D models as .glb files into the data folder (GM). */
       exportModels: () => exportModelsToData(),
+      /** Open the tabbed "Configure 3D View" window. */
+      openSettings: () => openSettingsMenu(),
       get isOpen() {
         return controller.isOpen;
       },

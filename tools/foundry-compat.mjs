@@ -73,6 +73,7 @@ const ids = await page.evaluate(() => {
   return { hero: by("Hero"), goblin: by("Goblin"), mage: by("Mage") };
 });
 await page.evaluate(() => game.togglePause(false, { broadcast: true }));
+await page.evaluate(() => game.settings.set("foundry-3d-view", "seenWelcome", true));
 await page.evaluate(() => game.modules.get("foundry-3d-view").api.open());
 await page.waitForFunction(() => !!game.modules.get("foundry-3d-view").api._controller?.interaction, null, { timeout: 60000 });
 await sleep(2000);
