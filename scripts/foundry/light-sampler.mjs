@@ -105,6 +105,31 @@ export class FoundryLightSampler {
     return { w, h, k: this.k, illum, color, vision };
   }
 
+  /**
+   * Squares already explored according to Foundry's saved fog (so exploration survives reloads
+   * and matches the 2D canvas), or null when there is no fog texture.
+   * @returns {Uint8Array|null}  1 = explored, index row * cols + col
+   */
+  sampleExplored(cols, rows) {
+    try {
+      const tex = canvas.fog?.sprite?.texture;
+      if (!tex || tex === PIXI.Texture.EMPTY || !tex.valid) return null;
+      const R = canvas.app.renderer;
+      const rt = this._rt("_fogSmall", cols, rows, 1);
+      const spr = new PIXI.Sprite(tex);
+      spr.width = cols;
+      spr.height = rows;
+      R.render(spr, { renderTexture: rt, clear: true });
+      spr.destroy();
+      const px = R.extract.pixels(rt);
+      const out = new Uint8Array(cols * rows);
+      for (let i = 0; i < out.length; i++) out[i] = px[i * 4] > 100 ? 1 : 0;
+      return out;
+    } catch {
+      return null;
+    }
+  }
+
   /** Squares visible in a sample (a square counts if any of its k×k samples is visible). */
   static visibleCells(s, cols, rows) {
     const out = new Uint8Array(cols * rows);
@@ -117,7 +142,7 @@ export class FoundryLightSampler {
   }
 
   destroy() {
-    for (const n of ["_screenRT", "_colorRT", "_small"]) this[n]?.destroy(true);
+    for (const n of ["_screenRT", "_colorRT", "_small", "_fogSmall"]) this[n]?.destroy(true);
     this._screenRT = this._colorRT = this._small = null;
   }
 }

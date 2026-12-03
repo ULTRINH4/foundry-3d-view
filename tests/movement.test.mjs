@@ -124,3 +124,16 @@ describe("token footprint and turn budget", () => {
     expect(remainingMove(6, { key: "c:1:0", cost: 4 }, null)).toBe(6);
   });
 });
+
+describe("big tokens", () => {
+  it("a 2×2 token can't squeeze through a one-square gap", () => {
+    // wall along x=600 with a one-square gap at row 5 (y 500..600)
+    const walls = [{ c: [600, 0, 600, 500] }, { c: [600, 600, 600, 1000] }];
+    const blocked = wallBlocker(walls, grid);
+    const small = reachable(grid, { col: 5, row: 5 }, 3, { blocked, diagonalCost: Infinity });
+    expect(small.has(K(6, 5))).toBe(true);
+    const big = reachable(grid, { col: 5, row: 5 }, 3, { blocked, diagonalCost: Infinity, size: { w: 2, h: 2 } });
+    expect(big.has(K(6, 5))).toBe(false);
+    expect(big.has(K(4, 5))).toBe(true);
+  });
+});

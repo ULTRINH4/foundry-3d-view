@@ -51,7 +51,23 @@ export function wallBlocker(walls, grid) {
  * Squares reachable from `start` within `range`.
  * @returns {Map<number, {cost:number, prev:number}>}  key = row * cols + col (start has prev -1)
  */
-export function reachable(grid, start, range, { blocked = () => false, heights = null, climbUnits = Infinity, diagonalCost = 1, occupied = null } = {}) {
+export function reachable(grid, start, range, { blocked = () => false, heights = null, climbUnits = Infinity, diagonalCost = 1, occupied = null, size = null } = {}) {
+  // A token bigger than one square moves with its whole body: every square of its footprint
+  // must be free to step, not just the one under its centre.
+  const fw = Math.max(1, Math.round(size?.w ?? 1)), fh = Math.max(1, Math.round(size?.h ?? 1));
+  const big = fw > 1 || fh > 1;
+  const ox = Math.floor(fw / 2), oy = Math.floor(fh / 2);
+  const bodyBlocked = (c, r, nc, nr) => {
+    for (let j = 0; j < fh; j++) {
+      for (let i = 0; i < fw; i++) {
+        const a = c - ox + i, b = r - oy + j, na = nc - ox + i, nb = nr - oy + j;
+        if (na < 0 || nb < 0 || na >= grid.cols || nb >= grid.rows) return true;
+        if (blocked(a, b, na, nb)) return true;
+        if (occupied && occupied.has(nb * grid.cols + na)) return true;
+      }
+    }
+    return false;
+  };
   const { cols, rows } = grid;
   const key = (c, r) => r * cols + c;
   const out = new Map();
@@ -67,8 +83,12 @@ export function reachable(grid, start, range, { blocked = () => false, heights =
     for (const [dc, dr] of dirs) {
       const nc = c + dc, nr = r + dr;
       if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
-      if (blocked(c, r, nc, nr)) continue;
-      if (occupied && occupied.has(key(nc, nr))) continue;
+      if (big) {
+        if (bodyBlocked(c, r, nc, nr)) continue;
+      } else {
+        if (blocked(c, r, nc, nr)) continue;
+        if (occupied && occupied.has(key(nc, nr))) continue;
+      }
       let step = dc && dr ? diagonalCost : 1;
       if (heights) {
         const dh = Math.abs(getHeight(heights, nc, nr) - getHeight(heights, c, r));

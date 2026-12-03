@@ -546,11 +546,10 @@ check("a wall pinned 'always up' stays up in the cutaway", !!pinned.id && pinned
 check("C cycles the wall modes", pinned.cycles && pinned.back, JSON.stringify(pinned));
 await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-cutaway.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.locator('.f3d-btn[data-key="cutaway"]').click();
-await sleep(1500);
-check("walls down: every wall lowered, saved to client settings", await gm.evaluate(() => {
+check("walls down: every wall lowered, saved to client settings", await gm.waitForFunction(() => {
   const v = game.modules.get("foundry-3d-view").api._controller.view;
   return v.cutMode === "down" && [...v.walls.values()].every((w) => w.height * w.cut <= v.options.cutawayHeight + 0.02) && game.settings.get("foundry-3d-view", "cutMode") === "down";
-}));
+}, null, { timeout: 10000 }).then(() => true, () => false));
 await gm.locator('.f3d-btn[data-key="cutaway"]').click();
 check("walls up: every wall back up", await gm.waitForFunction(() => [...game.modules.get("foundry-3d-view").api._controller.view.walls.values()].every((w) => w.cut > 0.95), null, { timeout: 10000 }).then(() => true, () => false));
 await gm.locator('.f3d-btn[data-key="cutaway"]').click();
@@ -864,6 +863,49 @@ check("asset panel with model thumbnails", assetRes.thumbs >= 30, String(assetRe
 check("placing a campfire creates the 3D prop and a flickering Foundry light", assetRes.rendered && assetRes.light && assetRes.flicker === "torch", JSON.stringify(assetRes));
 check("turning / resizing a prop updates its tile; deleting it removes its light", assetRes.turned && assetRes.lightGone, JSON.stringify(assetRes));
 
+// Foundry's own play tools mirrored in 3D: spell areas, pings, targets, names and bars
+const play = await gm.evaluate(async (ids) => {
+  const c = game.modules.get("foundry-3d-view").api._controller, ov = c.view.overlays;
+  const d = canvas.dimensions;
+  const out = {};
+  // v13: a MeasuredTemplate. v14 merged templates into Regions: a visible circle region.
+  const v14 = (game.release?.generation ?? 13) >= 14;
+  const count0 = ov.templates.size;
+  const [tpl] = v14
+    ? await canvas.scene.createEmbeddedDocuments("Region", [{ name: "F3D area", color: "#ff3300", visibility: CONST.REGION_VISIBILITY?.ALWAYS ?? 2,
+      shapes: [{ type: "circle", x: d.sceneX + 700, y: d.sceneY + 700, radius: 200 }] }])
+    : await canvas.scene.createEmbeddedDocuments("MeasuredTemplate", [{ t: "circle", x: d.sceneX + 700, y: d.sceneY + 700, distance: 10, fillColor: "#ff3300" }]);
+  await new Promise((r) => setTimeout(r, 2000));
+  out.template = ov.templates.size === count0 + 1;
+  await tpl.delete();
+  await new Promise((r) => setTimeout(r, 1200));
+  out.templateGone = ov.templates.size === count0;
+  canvas.ping({ x: d.sceneX + 700, y: d.sceneY + 700 });
+  await new Promise((r) => setTimeout(r, 300));
+  out.ping = ov.pings.length > 0;
+  const hero = canvas.tokens.get(ids.tokens.hero);
+  hero.setTarget(true, { releaseOthers: true });
+  await new Promise((r) => setTimeout(r, 600));
+  out.target = ov.targets.has(hero.id);
+  hero.setTarget(false);
+  await new Promise((r) => setTimeout(r, 600));
+  out.targetGone = !ov.targets.has(hero.id);
+  const before = { displayName: hero.document.displayName };
+  await hero.document.update({ displayName: CONST.TOKEN_DISPLAY_MODES.ALWAYS });
+  await new Promise((r) => setTimeout(r, 1200));
+  const named = () => (ov.labels.get(hero.id)?.key ?? "").includes(JSON.stringify(hero.document.name));
+  out.label = named();
+  await hero.document.update({ displayName: CONST.TOKEN_DISPLAY_MODES.NONE });
+  await new Promise((r) => setTimeout(r, 1200));
+  out.labelGone = !named(); // its bars may still show: only the name follows displayName
+  await hero.document.update(before);
+  return out;
+}, ids);
+check("spell area (measured template) drawn in 3D and removed with it", play.template && play.templateGone, JSON.stringify(play));
+check("pings show in 3D", play.ping);
+check("targets show a reticle in 3D", play.target && play.targetGone);
+check("token name shown in 3D following its display mode", play.label && play.labelGone, JSON.stringify(play));
+
 // Token base: world setting
 await gm.evaluate(() => game.settings.set("foundry-3d-view", "tokenBase", "stone"));
 await sleep(800);
@@ -1100,6 +1142,15 @@ const fe = await pl.evaluate(async (ids) => {
   it.setHovering(false);
   return out;
 }, ids);
+// Foundry's saved fog exploration is read, so explored areas persist like on the 2D canvas
+const savedFog = await pl.evaluate(async () => {
+  const c = game.modules.get("foundry-3d-view").api._controller, g = c.view.grid;
+  await canvas.fog.commit?.();
+  await new Promise((r) => setTimeout(r, 1500));
+  const s = c.lightSampler.sampleExplored(g.cols, g.rows);
+  return s ? s.reduce((n, v) => n + v, 0) : -1;
+});
+check("saved fog exploration is read from Foundry", savedFog > 0, String(savedFog));
 check("FE: selecting only selects; move mode shows blue and red squares", fe.noRangeOnSelect && fe.blue > 5 && fe.red > 0, JSON.stringify(fe));
 check("FE: move mode ends after walking, M turns it back on", fe.modeEndedAfterMove && fe.mKey);
 check("FE: walls limit the blue squares", fe.wallBlocks);

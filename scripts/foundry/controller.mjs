@@ -20,6 +20,7 @@ import { MODEL_LIGHTS } from "../render/models.mjs";
 import { EffectsBridge } from "./effects-bridge.mjs";
 import { FoundryLightSampler } from "./light-sampler.mjs";
 import { resolveSceneStyle } from "../core/library.mjs";
+import { templateData, templatePolygon, barInfo } from "../core/templates.mjs";
 import { sceneStyleFlags } from "./scene-config.mjs";
 import { reachable, attackRing, wallBlocker, diagonalCostFor, tokenAnchorCell, tokenPositionForCell, tokenCellKeys, remainingMove } from "../core/movement.mjs";
 
@@ -182,6 +183,10 @@ export class Tactics3DController {
       onMoveModeChange: (on) => this.hud?.setMoveActive(on),
       onCycleWalls: () => this.hud?.button("cutaway")?.click(),
       onStepToken: (id, cell) => this._stepToken(id, cell),
+      onTargetToken: (id, keep) => {
+        const p = canvas.tokens?.get(id);
+        if (p?.isVisible) p.setTarget(!p.isTargeted, { releaseOthers: !keep });
+      },
       onToggleDoor: (id) => this._toggleDoor(id),
       onTokenContext: (id) => this._openTokenHUD(id),
       measure: (from, to) => this._measure(from, to),
@@ -231,6 +236,9 @@ export class Tactics3DController {
     if (this.view !== view) return; // closed (or reopened) while loading
     view.setDust(style.dust);
     view.setWeather(canvas.scene.weather);
+    this._syncTemplates();
+    this._syncTargets();
+    this._savedFogAt = 0;
     this.syncVisibility(true);
     this._updateFog();
     this._syncSelection();
@@ -278,6 +286,7 @@ export class Tactics3DController {
       this._patchedHUD.render?.();
       this._patchedHUD = null;
     }
+    this._unpatchPings();
     this.interaction?.destroy();
     this.assets?.destroy();
     this.assets = null;
@@ -322,6 +331,7 @@ export class Tactics3DController {
       climbUnits: step + 1e-6,
       diagonalCost: diagonalCostFor(canvas.scene.grid?.diagonals ?? game.settings.get("core", "gridDiagonals")),
       occupied,
+      size: { w: doc.width, h: doc.height }, // big tokens move with their whole body
     });
     return { reach, attack: attackRing(g, reach, Number.isFinite(atk) ? atk : 1, { blocked }) };
   }
@@ -460,6 +470,122 @@ export class Tactics3DController {
     }
   }
 
+  /* ---------------------------------------------------------------------------------------- */
+  /* Templates, pings, targets, nameplates                                                    */
+  /* ---------------------------------------------------------------------------------------- */
+
+  _upsertTemplate(doc) {
+    if (!this.view) return;
+    const t = templateData(doc);
+    if (t.hidden && !game.user.isGM) return this.view.overlays.removeTemplate(t.id);
+    const d = canvas.dimensions;
+    this.view.overlays.upsertTemplate({ ...t, points: templatePolygon(t, { size: d.size, distance: d.distance }) });
+  }
+
+  _syncTemplates() {
+    if (!this.view) return;
+    this.view.overlays.clearTemplates();
+    // v13: MeasuredTemplate documents. v14 merged them into Regions (Scene#templates is deprecated there).
+    if ((game.release?.generation ?? 13) < 14) for (const doc of canvas.scene?.templates ?? []) this._upsertTemplate(doc);
+    this._syncRegions();
+  }
+
+  /**
+   * Regions the user can currently see on the canvas (in v14 that includes spell areas), drawn
+   * on the ground from their polygons.
+   */
+  _syncRegions() {
+    if (!this.view) return;
+    const ov = this.view.overlays;
+    for (const id of [...ov.templates.keys()]) if (id.startsWith("region:")) ov.removeTemplate(id);
+    for (const doc of canvas.scene?.regions ?? []) {
+      const p = canvas.regions?.get(doc.id);
+      if (!p || p.visible === false || p.isVisible === false) continue;
+      let polys = [];
+      try {
+        polys = doc.polygons ?? p.polygons ?? [];
+      } catch {
+        polys = [];
+      }
+      const color = doc.color?.css ?? doc.color ?? "#ff6400";
+      polys.forEach((poly, i) => {
+        const flat = poly.points ?? poly;
+        const points = [];
+        for (let k = 0; k + 1 < flat.length; k += 2) points.push({ x: flat[k], y: flat[k + 1] });
+        if (points.length < 3) return;
+        ov.upsertTemplate({ id: `region:${doc.id}:${i}`, points, fillColor: color, borderColor: color, x: points[0].x, y: points[0].y });
+      });
+    }
+  }
+
+  /** Target reticles, in the colours of the users targeting each token. */
+  _syncTargets() {
+    if (!this.view) return;
+    for (const doc of canvas.scene.tokens) {
+      const p = canvas.tokens.get(doc.id);
+      const users = p ? [...(p.targeted ?? [])] : [];
+      const mine = users.filter((u) => u.id === game.user.id);
+      const list = [...mine, ...users.filter((u) => u.id !== game.user.id)];
+      this.view.overlays.setTargets(doc.id, list.map((u) => u.color?.css ?? u.color ?? "#ff4040"));
+    }
+  }
+
+  /** Names and resource bars over the standees, following each token's Foundry display rules. */
+  _syncLabels() {
+    if (!this.view) return;
+    const on = game.settings.get(MODULE_ID, "labels3d");
+    for (const doc of canvas.scene.tokens) {
+      const p = canvas.tokens.get(doc.id);
+      const entry = this.view.tokens.get(doc.id);
+      if (!on || !p || !entry?.group.visible) {
+        this.view.overlays.setLabel(doc.id, null);
+        continue;
+      }
+      let name = null, bars = [];
+      try {
+        const can = (mode) => (typeof p._canViewMode === "function" ? p._canViewMode(mode) : false);
+        const secret = doc.disposition === CONST.TOKEN_DISPOSITIONS.SECRET && !doc.isOwner;
+        if (!secret && can(doc.displayName)) name = doc.name;
+        if (!secret && doc.actor && can(doc.displayBars)) {
+          bars = ["bar1", "bar2"].map((b, i) => {
+            const attr = doc.getBarAttribute?.(b);
+            return attr?.type === "bar" ? barInfo(attr, i) : null;
+          });
+        }
+      } catch (e) {
+        console.warn("foundry-3d-view | token label failed", e);
+      }
+      this.view.overlays.setLabel(doc.id, { name, bars });
+    }
+  }
+
+  /** Mirror Foundry's pings (ours and other users') in 3D. */
+  _patchPings() {
+    const layer = canvas.controls;
+    if (!layer || layer._f3dDrawPing || typeof layer.drawPing !== "function") return;
+    const original = layer.drawPing;
+    layer._f3dDrawPing = original;
+    const self = this;
+    layer.drawPing = function (position, options = {}) {
+      try {
+        self.view?.overlays.ping(position.x, position.y, options.user?.color?.css ?? options.color ?? "#ffcc33");
+      } catch (e) {
+        console.warn("foundry-3d-view | ping failed", e);
+      }
+      return original.call(this, position, options);
+    };
+    this._pingLayer = layer;
+  }
+
+  _unpatchPings() {
+    const layer = this._pingLayer;
+    if (layer?._f3dDrawPing) {
+      layer.drawPing = layer._f3dDrawPing;
+      delete layer._f3dDrawPing;
+    }
+    this._pingLayer = null;
+  }
+
   /** Key of the current combat turn when this token is in the combat, else null. */
   _turnKey(doc) {
     const combat = game.combat;
@@ -558,7 +684,28 @@ export class Tactics3DController {
       if ("hidden" in changes) this.syncVisibility();
       // A move changes reach (the mover's, and everyone's blockers).
       if ("x" in changes || "y" in changes || "flags" in changes) setTimeout(() => this.interaction?.refresh(), 50);
+      // v14: a token you control (or own, as a player) changed level: view that level
+      if ("level" in changes && doc.level && doc.level !== canvas.level?.id && game.settings.get(MODULE_ID, "followLevel")) {
+        const p = canvas.tokens?.get(doc.id);
+        if (p?.controlled || (!game.user.isGM && doc.isOwner)) canvas.scene.view({ level: doc.level });
+      }
+      if ("displayName" in changes || "displayBars" in changes || "name" in changes || "bar1" in changes || "bar2" in changes) this._syncLabels();
     });
+    // Measured templates (spell areas), pings and targets, mirrored from Foundry
+    for (const hook of ["createMeasuredTemplate", "updateMeasuredTemplate"]) {
+      this._on(hook, (doc) => doc.parent?.id === canvas.scene?.id && this._upsertTemplate(doc));
+    }
+    this._on("deleteMeasuredTemplate", (doc) => this.view?.overlays.removeTemplate(doc.id));
+    // v14 merged templates into Regions (and any visible region is worth showing): redraw them
+    const regionsSoon = () => {
+      clearTimeout(this._regionTimer);
+      this._regionTimer = setTimeout(() => this._syncRegions(), 150);
+    };
+    for (const hook of ["createRegion", "updateRegion", "deleteRegion", "refreshRegion"]) this._on(hook, regionsSoon);
+    this._on("targetToken", () => this._syncTargets());
+    this._on("hoverToken", () => this._syncLabels());
+    this._on("updateActor", () => this._syncLabels());
+    this._patchPings();
     this._on("deleteToken", (doc) => {
       if (!inScene(doc)) return;
       this.view.removeToken(doc.id);
@@ -635,6 +782,8 @@ export class Tactics3DController {
       this._buildInteraction();
       this.lightSampler._savedView = null;
       this._startSampling();
+      this._unpatchPings();
+      this._patchPings();
     });
 
     // Combat: follow the active combatant and mark it.
@@ -776,6 +925,7 @@ export class Tactics3DController {
     }
     // A player's own tokens clear the walls hiding them in the cutaway.
     this.view.setImportantTokens(owned);
+    this._syncLabels();
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -835,6 +985,18 @@ export class Tactics3DController {
     if (this._fogEnabled()) {
       const visible = FoundryLightSampler.visibleCells(s, g.cols, g.rows);
       const id = canvas.scene.id;
+      // Foundry's saved exploration (every few seconds): what was explored in earlier sessions
+      // stays explored in 3D, like on the 2D canvas.
+      const now = performance.now();
+      if (now - (this._savedFogAt ?? 0) > 3000 && fogExplorationOn()) {
+        this._savedFogAt = now;
+        const saved = this.lightSampler.sampleExplored(g.cols, g.rows);
+        if (saved) {
+          const cur = this._explored.get(id);
+          if (cur && cur.length === saved.length) for (let i = 0; i < saved.length; i++) saved[i] = saved[i] || cur[i];
+          this._explored.set(id, saved);
+        }
+      }
       const fog = fogStates(this._explored.get(id) ?? null, visible);
       this._explored.set(id, fog.explored);
       this.view.setFog(fog.states);
@@ -941,6 +1103,14 @@ export class Tactics3DController {
 }
 
 /** Wall look from the module settings. */
+/** Does this scene keep fog exploration (v13+: scene.fog.exploration; older: fogExploration)? */
+function fogExplorationOn() {
+  const fog = canvas.scene?.fog;
+  // v14: fog.mode (0 = disabled; fog.exploration is deprecated there). v13: fog.exploration.
+  if (fog && "mode" in fog) return fog.mode !== (CONST.FOG_EXPLORATION_MODES?.DISABLED ?? 0);
+  return (fog?.exploration ?? canvas.scene?.fogExploration) !== false;
+}
+
 /** View options that come from the (scene-resolved) wall style. */
 const STYLE_OPTION_KEYS = ["wallMode", "wallTexture", "doorTexture", "windowTexture", "glassTexture", "wallTextureScale", "wallTextureFit", "doorTextureMode"];
 

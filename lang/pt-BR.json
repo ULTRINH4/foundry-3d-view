@@ -279,5 +279,9 @@
   "F3D.BasePicker.Height": "Altura",
   "F3D.BasePicker.Import": "Importar…",
   "F3D.BasePicker.Apply": "Aplicar",
-  "F3D.BasePicker.Custom": "Arquivo próprio"
+  "F3D.BasePicker.Custom": "Arquivo próprio",
+  "F3D.Settings.labels3d.Name": "Nomes e barras sobre os tokens",
+  "F3D.Settings.labels3d.Hint": "Mostra o nome e as barras de recurso dos tokens no 3D, seguindo as regras de exibição de cada token.",
+  "F3D.Settings.followLevel.Name": "Seguir o token entre andares",
+  "F3D.Settings.followLevel.Hint": "Foundry v14: quando o seu token muda de andar, a visão passa para esse andar."
 }

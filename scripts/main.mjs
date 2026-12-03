@@ -117,6 +117,23 @@ Hooks.once("init", () => {
     type: String,
     default: "",
   });
+  game.settings.register(MODULE_ID, "labels3d", {
+    name: "F3D.Settings.labels3d.Name",
+    hint: "F3D.Settings.labels3d.Hint",
+    scope: "client",
+    config: true,
+    type: Boolean,
+    default: true,
+    onChange: () => controller._syncLabels?.(),
+  });
+  game.settings.register(MODULE_ID, "followLevel", {
+    name: "F3D.Settings.followLevel.Name",
+    hint: "F3D.Settings.followLevel.Hint",
+    scope: "client",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
   // Ambience (per client, for performance)
   for (const [key, def] of [["wallShading", true], ["lightFlicker", true], ["weather3d", true], ["dust3d", true]]) {
     game.settings.register(MODULE_ID, key, {

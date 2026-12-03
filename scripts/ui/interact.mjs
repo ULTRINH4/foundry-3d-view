@@ -39,6 +39,7 @@ const KEYS = {
  * @param {()=>void} [o.onBlocked]                      a move outside the range was refused
  * @param {(id:string)=>void} [o.onTokenContext]        right-click on a token
  * @param {(on:boolean)=>void} [o.onMoveModeChange]     move mode turned on/off (toolbar button)
+ * @param {(id:string, keep:boolean)=>void} [o.onTargetToken]  T over a token: toggle it as a target
  * @param {()=>void} [o.onCycleWalls]                  C: walls up / cutaway / down
  * @param {(id:string, cell:{col:number,row:number})=>void} [o.onStepToken]  arrows/WASD outside move mode:
  *   one square in the direction of the screen ("up" = away from the camera)
@@ -235,7 +236,9 @@ export function createInteraction(view, o) {
     }
   };
 
+  let lastPointer = null;
   const onMove = (ev) => {
+    lastPointer = { x: ev.clientX, y: ev.clientY };
     if (ev.buttons || o.isBusy() || !moving()) return;
     const cell = view.pickCell(ev.clientX, ev.clientY);
     if (!cell) return;
@@ -263,6 +266,15 @@ export function createInteraction(view, o) {
       take();
       setMoveMode(moving() ? null : id);
       return;
+    }
+    if (ev.code === "KeyT" && o.onTargetToken && lastPointer) {
+      // T: target the token under the pointer (Shift keeps the other targets), like in 2D
+      const hit = view.pick(lastPointer.x, lastPointer.y);
+      if (hit?.type === "token") {
+        take();
+        o.onTargetToken(hit.id, ev.shiftKey);
+        return;
+      }
     }
     if (ev.code === "KeyC" && o.onCycleWalls) {
       take();

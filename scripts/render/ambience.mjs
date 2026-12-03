@@ -180,23 +180,32 @@ export class Ambience {
       }
       const ox = target.x, oz = target.z;
       const attr = w.obj.geometry.attributes.position;
+      // Weather falls in the open only: not inside rooms, not under roofs.
+      const covered = (x, z) => this.view.isCoveredAt?.(x, z);
+      let shown = 0;
       if (w.kind === "rain") {
         const a = attr.array, len = 0.35 + w.speed * 0.02;
         for (let i = 0; i < n; i++) {
           const k = i * 3, j = i * 6;
           const x = pos[k] + ox, y = pos[k + 1] + base, z = pos[k + 2] + oz;
-          a[j] = x; a[j + 1] = y; a[j + 2] = z;
-          a[j + 3] = x + 0.04; a[j + 4] = y + len; a[j + 5] = z + 0.02;
+          const hide = covered(x, z);
+          if (!hide) shown++;
+          a[j] = x; a[j + 1] = hide ? -1000 : y; a[j + 2] = z;
+          a[j + 3] = x + 0.04; a[j + 4] = hide ? -1000 : y + len; a[j + 5] = z + 0.02;
         }
       } else {
         const a = attr.array;
         for (let i = 0; i < n; i++) {
           const k = i * 3;
-          a[k] = pos[k] + ox;
-          a[k + 1] = pos[k + 1] + base;
-          a[k + 2] = pos[k + 2] + oz;
+          const x = pos[k] + ox, z = pos[k + 2] + oz;
+          const hide = covered(x, z);
+          if (!hide) shown++;
+          a[k] = x;
+          a[k + 1] = hide ? -1000 : pos[k + 1] + base;
+          a[k + 2] = z;
         }
       }
+      w.shown = shown;
       attr.needsUpdate = true;
       w.obj.material.color.setScalar(light).multiply(new THREE.Color(w.kind === "rain" ? 0xaecbe6 : w.kind === "fog" ? 0xdfe6ec : 0xffffff));
     }

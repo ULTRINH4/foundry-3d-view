@@ -21,6 +21,7 @@ import { isLibrarySrc, libraryEntry, flickerFactor, tokenBaseFor, TOKEN_BASES, B
 import { buildBase, imageMainColor } from "./token-bases.mjs";
 import { drawLibraryTexture } from "./texture-library.mjs";
 import { Ambience } from "./ambience.mjs";
+import { PlayOverlays } from "./overlays.mjs";
 import {
   SPRITE_FACING, tokenFacingYaw, directionRow, animationColumn, sheetCellUV, snapTacticsYaw,
 } from "../core/sprites.mjs";
@@ -113,7 +114,13 @@ float f3dFogCellDilated() {
 }
 // Foundry lighting. Light map: rgb = light factor (multiplied, like Foundry's illumination layer),
 // a = seen only by vision (darkvision greys). Colour map: coloured light added with a screen blend.
+vec3 f3dApplyLightK(vec3 c, float k);
 vec3 f3dApplyLight(vec3 c) {
+  return f3dApplyLightK(c, 1.0);
+}
+// k scales Foundry's coloured light (screen blend): walls and doors use less of it, so a strong
+// torch tints their texture instead of washing it out.
+vec3 f3dApplyLightK(vec3 c, float k) {
   if (f3dLightOn < 0.5) return c;
   vec2 uv = f3dFogUV();
   bool outside = uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0;
@@ -125,7 +132,7 @@ vec3 f3dApplyLight(vec3 c) {
     float lum = dot(c, vec3(0.299, 0.587, 0.114));
     lit = mix(vec3(lum) * 0.62, lit, smoothstep(0.15, 0.6, dot(lv.rgb, vec3(0.3333))));
   }
-  return 1.0 - (1.0 - lit) * (1.0 - colr);
+  return 1.0 - (1.0 - lit) * (1.0 - colr * k);
 }
 vec3 f3dApplyFog(vec3 c) {
   if (f3dFogOn < 0.5) return c;
@@ -310,6 +317,7 @@ export class View3D {
     this.resize();
 
     this.ambience = new Ambience(this);
+    this.overlays = new PlayOverlays(this);
     this.libraryNormals = new Map();
 
     this._last = performance.now();
@@ -359,7 +367,7 @@ export class View3D {
         "#include <opaque_fragment>\n" +
           (extra?.ao ? "  gl_FragColor.rgb *= mix(1.0, mix(0.52, 1.0, smoothstep(0.0, 0.5, vF3dBaseH)), vF3dSide * f3dAoOn);\n" : "") +
           (hideUnseen ? `  if (f3dFogOn > 0.5 && ${hideUnseen === "dilate" ? "f3dFogCellDilated" : "f3dFogCell"}() < 0.04) discard;\n` : "") +
-          "  gl_FragColor.rgb = f3dApplyFog(f3dApplyLight(gl_FragColor.rgb));",
+          `  gl_FragColor.rgb = f3dApplyFog(${extra?.ao ? "f3dApplyLightK(gl_FragColor.rgb, 0.4)" : "f3dApplyLight(gl_FragColor.rgb)"});`,
       );
     };
     material.customProgramCacheKey = () => `f3d-fog-${hideUnseen || "show"}-${extra?.key ?? ""}${extra?.ao ? "-ao" : ""}`;
@@ -436,6 +444,7 @@ export class View3D {
   }
 
   clear() {
+    this.overlays?.reset();
     for (const id of [...this.walls.keys()]) this.removeWall(id);
     this.allWalls.clear();
     for (const b of this.wallBatches.values()) {
@@ -582,6 +591,7 @@ export class View3D {
 
   upsertWall(w) {
     this._indoor = null; // rooms may have changed
+    this._wallsVersion = (this._wallsVersion ?? 0) + 1;
     this._capsDirty = true;
     this.allWalls.set(w.id, w); // every wall, drawn or not, so style changes can bring them back
     const existing = this.walls.get(w.id);
@@ -1207,6 +1217,35 @@ export class View3D {
       this._lastFocus = null;
     }
     const g = this.grid;
+    // Rooms that count: a block of solid rock enclosed by walls has no door and nobody in it, so
+    // it is treated as outdoors (its walls behave like back walls). Rooms with a door on their
+    // edge or a token inside are real. With no such room at all, every enclosed area counts.
+    const roomsByLevel = new Map();
+    for (const [lv, raw] of this._indoor) {
+      const real = new Set();
+      const at = (x, y) => {
+        const col = Math.floor((x - g.sceneX) / g.size), row = Math.floor((y - g.sceneY) / g.size);
+        return col >= 0 && row >= 0 && col < g.cols && row < g.rows ? raw[row * g.cols + col] : 0;
+      };
+      for (const [, w] of this.walls) {
+        if (!(w.data.door > 0) || (w.data.levelIndex ?? 0) !== lv) continue;
+        const [ax, ay, bx, by] = w.data.c;
+        const len = Math.hypot(bx - ax, by - ay) || 1;
+        const nx = (-(by - ay) / len) * g.size * 0.5, ny = ((bx - ax) / len) * g.size * 0.5;
+        const mx = (ax + bx) / 2, my = (ay + by) / 2;
+        for (const s of [1, -1]) {
+          const r = at(mx + s * nx, my + s * ny);
+          if (r > 0) real.add(r);
+        }
+      }
+      for (const [, t] of this.tokens) {
+        if ((t.data.levelIndex ?? 0) !== lv) continue;
+        const p = worldToCanvas(g, t.group.position.x, t.group.position.z);
+        const r = at(p.x, p.y);
+        if (r > 0) real.add(r);
+      }
+      roomsByLevel.set(lv, real.size ? Int32Array.from(raw, (v) => (real.has(v) ? v : 0)) : raw);
+    }
     // An orthographic (tactics) camera looks along one direction: decide from a point far along
     // it, so panning doesn't change which side of a wall faces the camera.
     const eye = this.camera.isOrthographicCamera
@@ -1227,7 +1266,7 @@ export class View3D {
     let focusByLevel = this._lastFocus ?? new Map();
     if (focusTokens.length) {
       focusByLevel = new Map();
-      for (const [lv, rooms] of this._indoor) {
+      for (const [lv, rooms] of roomsByLevel) {
         const set = new Set();
         for (const t of focusTokens) {
           const r = roomAtToken(t, rooms);
@@ -1245,7 +1284,7 @@ export class View3D {
       const override = w.data.cutOverride;
       if (override === "down") want.add(id);
       if (override) continue;
-      const rooms = this._indoor.get(w.data.levelIndex ?? 0);
+      const rooms = roomsByLevel.get(w.data.levelIndex ?? 0);
       const d = rooms ? wallCutDecision(w.data.c, camCanvas, rooms, g, { focusRooms: focusByLevel.get(w.data.levelIndex ?? 0) ?? new Set() }) : false;
       if (d === true || (d === null && prev.has(id))) want.add(id);
       if (w.box) {
@@ -1276,6 +1315,35 @@ export class View3D {
       if (will) next.add(id);
     }
     this._cutSet = next;
+  }
+
+  /**
+   * Is this ground point under cover (inside an enclosed area, or under a roof tile)? Weather
+   * only falls in the open. The map is rebuilt when the walls or tiles change.
+   */
+  isCoveredAt(wx, wz) {
+    const g = this.grid;
+    if (!g) return false;
+    if (!this._cover || this._coverWalls !== this._wallsVersion || this._coverTiles !== this.tiles.size) {
+      const raw = roomMap([...this.walls.values()].filter((w) => (w.data.levelIndex ?? 0) === 0).map((w) => w.data), g);
+      const cover = Uint8Array.from(raw, (v) => (v > 0 ? 1 : 0));
+      for (const [, t] of this.tiles) {
+        if (!t.overhead || t.isModel) continue;
+        for (let r = 0; r < g.rows; r++) {
+          for (let c = 0; c < g.cols; c++) {
+            if (cover[r * g.cols + c]) continue;
+            if (tileContainsPoint(t.data, g.sceneX + (c + 0.5) * g.size, g.sceneY + (r + 0.5) * g.size)) cover[r * g.cols + c] = 1;
+          }
+        }
+      }
+      this._cover = cover;
+      this._coverWalls = this._wallsVersion;
+      this._coverTiles = this.tiles.size;
+    }
+    const p = worldToCanvas(g, wx, wz);
+    const col = Math.floor((p.x - g.sceneX) / g.size), row = Math.floor((p.y - g.sceneY) / g.size);
+    if (col < 0 || row < 0 || col >= g.cols || row >= g.rows) return false;
+    return this._cover[row * g.cols + col] === 1;
   }
 
   /** Tokens whose walls the cutaway clears even when not selected (a player's own tokens). */
@@ -2431,6 +2499,7 @@ export class View3D {
       }
     }
     this.ambience?.update(dt, this._time);
+    this.overlays?.update(dt, this._time);
     for (const [, t] of this.tokens) for (const m of t.base?.userData.spin ?? []) m.rotation.z += dt * 0.35;
     try {
       this.onFrame?.(dt);
@@ -2500,7 +2569,9 @@ export class View3D {
     for (const [id, w] of this.walls) {
       if (w.door) w.door.pivot.rotation.y += (w.door.target - w.door.pivot.rotation.y) * k;
       const low = Math.min(1, this.options.cutawayHeight / (w.height || 1));
-      const down = mode === CUT_MODES.DOWN ? w.data.cutOverride !== "up" : mode === CUT_MODES.CUTAWAY && !!this._cutSet?.has(id);
+      // An open door stays whole in the cutaway: a leaf sticking out of a low wall reads as a door.
+      const openDoor = !!w.door && w.data.ds === 1;
+      const down = mode === CUT_MODES.DOWN ? w.data.cutOverride !== "up" : mode === CUT_MODES.CUTAWAY && !openDoor && !!this._cutSet?.has(id);
       // Ease the wall down or up over ~0.4 s (no snapping).
       w.cutT ??= w.cut < 0.999 ? 1 : 0;
       const goalT = down ? 1 : 0;
@@ -2596,6 +2667,7 @@ export class View3D {
   dispose() {
     this._disposed = true;
     this.ambience?.destroy();
+    this.overlays?.destroy();
     for (const id of [...this.effects.keys()]) this.removeEffect(id);
     this.onFrame = null;
     this.renderer.setAnimationLoop(null);

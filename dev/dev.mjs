@@ -835,6 +835,50 @@ async function runSelfTest() {
     view.setCameraMode(camWas);
   }
 
+  // 8k. play overlays: spell areas, pings, targets, nameplates; weather only in the open;
+  // open doors stay whole in the cutaway
+  {
+    const { templateData, templatePolygon } = await import("../scripts/core/templates.mjs");
+    const ov = view.overlays;
+    const t = templateData({ _id: "tpl1", t: "circle", x: 800, y: 700, distance: 10, fillColor: "#ff3300" });
+    ov.upsertTemplate({ ...t, points: templatePolygon(t, { size: model.grid.size, distance: model.grid.distance }) });
+    r.templateDrawn = ov.templates.has("tpl1") && ov.templates.get("tpl1").group.children.length === 2;
+    ov.removeTemplate("tpl1");
+    r.templateRemoved = !ov.templates.has("tpl1");
+    ov.ping(800, 700, "#33ccff");
+    r.pingShown = ov.pings.length === 1;
+    for (let i = 0; i < 32; i++) view._loop(view._last + 100);
+    r.pingFades = ov.pings.length === 0;
+    ov.setTargets("goblin", ["#ff0000"]);
+    r.targetReticle = ov.targets.has("goblin") && ov.targets.get("goblin").parent === view.tokens.get("goblin").group;
+    ov.setTargets("goblin", []);
+    r.targetCleared = !ov.targets.has("goblin");
+    ov.setLabel("hero", { name: "Hero", bars: [{ pct: 0.5, color: "rgb(200,200,0)" }] });
+    frames(2);
+    const lab = ov.labels.get("hero");
+    r.nameplateShown = !!lab && lab.sprite.position.y > view.tokens.get("hero").card.position.y + 0.3;
+    ov.setLabel("hero", null);
+    r.nameplateCleared = !ov.labels.has("hero");
+    // cover: inside room A is covered, the yard is not
+    const wA = canvasToWorld(model.grid, model.grid.sceneX + 550, model.grid.sceneY + 550);
+    const wOut = canvasToWorld(model.grid, model.grid.sceneX + 50, model.grid.sceneY + 50);
+    r.coverIndoors = view.isCoveredAt(wA.x, wA.z) === true && view.isCoveredAt(wOut.x, wOut.z) === false;
+    view.setWeather("rain");
+    frames(2);
+    r.weatherOnlyOutdoors = view.ambience.weather.shown > 0 && view.ambience.weather.shown < view.ambience.weather.n;
+    view.setWeather(null);
+    // an open door in a cut wall stays whole
+    for (let i = 0; i < 3 && hud.state.cutMode !== "down"; i++) hud.button("cutaway").click();
+    view.setCutMode("cutaway");
+    const door = model.walls.find((w) => w.id === "w15");
+    view.upsertWall({ ...door, ds: 1 });
+    view._cutSet?.add("w15");
+    for (let i = 0; i < 8; i++) view._loop(view._last + 100);
+    r.openDoorStaysWhole = view.walls.get("w15").cut > 0.95;
+    view.upsertWall({ ...door });
+    for (let i = 0; i < 3 && hud.state.cutMode !== "up"; i++) hud.button("cutaway").click();
+  }
+
   // 8h. 3D assets: panel with thumbnails, place, scatter, select + turn / resize / delete
   {
     hud.button("assets").click();
