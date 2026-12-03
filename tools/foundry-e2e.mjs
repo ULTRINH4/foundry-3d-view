@@ -323,6 +323,7 @@ const cfg = await gm.evaluate(async () => {
   if (!dlg) return out;
   out.tabs = [...dlg.querySelectorAll(".f3d-tab")].map((b) => b.dataset.tab);
   out.rows = dlg.querySelectorAll(".form-group[data-setting]").length;
+  out.perf = !!dlg.querySelector('[name="f3d.quality"]') && !!dlg.querySelector('[name="f3d.fpsHint"]');
   dlg.querySelector('.f3d-tab[data-tab="ambience"]').click();
   out.switched = dlg.querySelector('.f3d-tab-pane[data-tab="ambience"]').classList.contains("active") && !dlg.querySelector('.f3d-tab-pane[data-tab="camera"]').classList.contains("active");
   const before = game.settings.get("foundry-3d-view", "dust3d");
@@ -347,8 +348,31 @@ const cfgSaved = await gm.evaluate(async () => {
   await game.settings.set("foundry-3d-view", "moveRange", window._f3dCfg.range);
   return out;
 });
+const quality = await gm.evaluate(async () => {
+  const c = game.modules.get("foundry-3d-view").api._controller, v = c.view;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = { tab: !!window._f3dPerfTab, pr0: v.renderer.getPixelRatio() };
+  await game.settings.set("foundry-3d-view", "quality", "low");
+  await wait(600);
+  out.low = v.options.quality === "low" && v.renderer.getPixelRatio() <= 1 && v.fogUniforms.f3dAoOn.value === 0;
+  await game.settings.set("foundry-3d-view", "quality", "high");
+  await wait(600);
+  out.high = v.options.quality === "high" && v.renderer.getPixelRatio() === out.pr0 && v.fogUniforms.f3dAoOn.value === 1;
+  // the low-FPS hint: once per session, and only when the player wants it
+  const info = ui.notifications.info;
+  let said = 0;
+  ui.notifications.info = (...a) => { said++; return info.apply(ui.notifications, a); };
+  c._fpsHinted = false;
+  c._onLowFps(9);
+  c._onLowFps(9);
+  out.hintOnce = said === 1;
+  ui.notifications.info = info;
+  return out;
+});
+check("quality preset applies live (low and back to high)", quality.low && quality.high, JSON.stringify(quality));
+check("low FPS suggests a lighter quality, once", quality.hintOnce, JSON.stringify(quality));
 check("settings: one 'Configure 3D View' menu instead of a long list", cfg.menu && cfg.inList === 0, JSON.stringify(cfg));
-check("settings window: tabs built from the settings", cfg.tabs?.length >= 5 && cfg.rows > 25, JSON.stringify(cfg));
+check("settings window: tabs built from the settings", cfg.tabs?.length === 6 && cfg.perf && cfg.rows > 25, JSON.stringify(cfg));
 check("settings window: tabs switch, Save stores what changed", cfg.switched && cfgSaved.dust && cfgSaved.range && cfgSaved.closed, JSON.stringify(cfgSaved));
 
 const gmState = await gm.evaluate(() => {

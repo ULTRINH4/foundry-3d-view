@@ -51,6 +51,7 @@ export class Ambience {
     view.scene.add(this.group);
     this.weather = null; // { id, kind, points|lines, pos, vel, count }
     this.dust = null;
+    this.scale = view.quality?.particles ?? 1; // quality preset: share of the particles to draw
     this._sprites = {};
   }
 
@@ -65,7 +66,7 @@ export class Ambience {
     this._dispose(this.weather);
     this.weather = null;
     if (!w) return;
-    const n = w.count;
+    const n = Math.max(1, Math.round(w.count * this.scale));
     const pos = new Float32Array(n * 3);
     const seed = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -108,7 +109,7 @@ export class Ambience {
     this._dispose(this.dust);
     this.dust = null;
     if (!on) return;
-    const n = 260;
+    const n = Math.max(1, Math.round(260 * this.scale));
     const pos = new Float32Array(n * 3);
     const seed = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -229,6 +230,20 @@ export class Ambience {
       d.obj.geometry.attributes.position.needsUpdate = true;
       d.obj.material.opacity = (0.35 + 0.2 * Math.sin(time * 0.7)) * (0.4 + 0.6 * (this.view.darkness ?? 0) + 0.3);
     }
+  }
+
+  /** Quality preset: redraw the weather and dust with this share (0..1) of their particles. */
+  setParticleScale(scale) {
+    const s = Math.min(1, Math.max(0.05, Number(scale) || 1));
+    if (s === this.scale) return;
+    this.scale = s;
+    const id = this.weather?.id ?? null, dust = !!this.dust;
+    this._dispose(this.weather);
+    this.weather = null;
+    this._dispose(this.dust);
+    this.dust = null;
+    if (id) this.setWeather(id);
+    if (dust) this.setDust(true);
   }
 
   get weatherCount() {

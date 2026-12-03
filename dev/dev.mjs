@@ -879,6 +879,27 @@ async function runSelfTest() {
     for (let i = 0; i < 3 && hud.state.cutMode !== "up"; i++) hud.button("cutaway").click();
   }
 
+  // 8m. quality presets: pixel ratio, relief maps, particles, shading; back to high unchanged
+  {
+    const pr0 = view.renderer.getPixelRatio();
+    view.setWeather("rain");
+    frames(1);
+    const n0 = view.ambience.weatherCount;
+    view.setQuality("low");
+    r.qualityLowPixelRatio = view.renderer.getPixelRatio() <= 1;
+    r.qualityLowFewerParticles = view.ambience.weatherCount > 0 && view.ambience.weatherCount < n0 * 0.5;
+    r.qualityLowNoShading = view.fogUniforms.f3dAoOn.value === 0;
+    r.qualityLowNoRelief = [...view.wallMaterials.values()].every((m) => !m.normalMap);
+    frames(2);
+    view.setQuality("medium");
+    r.qualityMediumBetween = view.ambience.weatherCount > n0 * 0.5 && view.ambience.weatherCount < n0;
+    view.setQuality("high");
+    frames(2);
+    r.qualityHighRestored = view.renderer.getPixelRatio() === pr0 && view.ambience.weatherCount === n0 && view.fogUniforms.f3dAoOn.value === 1
+      && [...view.wallMaterials.values()].every((m) => !m.userData.f3dNormal || m.normalMap === m.userData.f3dNormal);
+    view.setWeather(null);
+  }
+
   // 8l. interface: captioned groups, GM drawer, shortcuts panel
   {
     const bar = hud.element;

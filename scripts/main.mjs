@@ -79,6 +79,25 @@ Hooks.once("init", () => {
     range: { min: 0.25, max: 4, step: 0.25 },
     onChange: restyle,
   });
+  // Performance (per player)
+  game.settings.register(MODULE_ID, "quality", {
+    name: "F3D.Settings.Quality.Name",
+    hint: "F3D.Settings.Quality.Hint",
+    scope: "client",
+    config: false,
+    type: String,
+    choices: { high: "F3D.Settings.Quality.high", medium: "F3D.Settings.Quality.medium", low: "F3D.Settings.Quality.low" },
+    default: "high",
+    onChange: (v) => controller.view?.setQuality(v),
+  });
+  game.settings.register(MODULE_ID, "fpsHint", {
+    name: "F3D.Settings.FpsHint.Name",
+    hint: "F3D.Settings.FpsHint.Hint",
+    scope: "client",
+    config: false,
+    type: Boolean,
+    default: true,
+  });
   game.settings.register(MODULE_ID, "seenWelcome", { scope: "client", config: false, type: Boolean, default: false });
   // One tabbed window instead of a long list in Foundry's module settings
   game.settings.registerMenu?.(MODULE_ID, "configure", {

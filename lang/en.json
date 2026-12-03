@@ -324,5 +324,13 @@
   "F3D.SettingsMenu.Tab.tokens": "Tokens",
   "F3D.SettingsMenu.Tab.ambience": "Ambience",
   "F3D.SettingsMenu.Tab.movement": "Movement",
-  "F3D.SettingsMenu.Tab.performance": "Performance"
+  "F3D.SettingsMenu.Tab.performance": "Performance",
+  "F3D.Settings.Quality.Name": "Quality",
+  "F3D.Settings.Quality.high": "High",
+  "F3D.Settings.Quality.medium": "Medium",
+  "F3D.Settings.Quality.low": "Low",
+  "F3D.Settings.Quality.Hint": "High: full resolution and every effect. Medium: lower resolution and fewer weather particles. Low: screen resolution capped, no texture relief, few particles, no flicker and no wall shading. Use a lower one if the 3D view feels slow.",
+  "F3D.Settings.FpsHint.Name": "Warn when the 3D view is slow",
+  "F3D.Settings.FpsHint.Hint": "If the frame rate stays low for a while, suggest a lighter quality (once per session).",
+  "F3D.Notify.LowFps": "The 3D view is running slowly (about {fps} FPS). Try the \"{quality}\" quality in Configure 3D View › Performance."
 }

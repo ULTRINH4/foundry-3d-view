@@ -23,6 +23,7 @@ import { resolveSceneStyle } from "../core/library.mjs";
 import { templateData, templatePolygon, barInfo } from "../core/templates.mjs";
 import { sceneStyleFlags } from "./scene-config.mjs";
 import { openSettingsMenu } from "./settings-menu.mjs";
+import { lowerQuality } from "../core/quality.mjs";
 import { reachable, attackRing, wallBlocker, diagonalCostFor, tokenAnchorCell, tokenPositionForCell, tokenCellKeys, remainingMove } from "../core/movement.mjs";
 
 const t = (key) => game.i18n.localize(key);
@@ -98,6 +99,8 @@ export class Tactics3DController {
       spriteFacing: game.settings.get(MODULE_ID, "spriteFacing"),
       ...wallStyle(),
       ...ambienceSettings(),
+      quality: game.settings.get(MODULE_ID, "quality"),
+      onLowFps: (fps) => this._onLowFps(fps),
       tokenBase: game.settings.get(MODULE_ID, "tokenBase"),
       tokenBaseColor: game.settings.get(MODULE_ID, "tokenBaseColor"),
       tokenBaseHeight: game.settings.get(MODULE_ID, "tokenBaseHeight"),
@@ -537,6 +540,15 @@ export class Tactics3DController {
   }
 
   /** Names and resource bars over the standees, following each token's Foundry display rules. */
+  /** Sustained low frame rate: suggest a lighter quality preset, once per session. */
+  _onLowFps(fps) {
+    if (this._fpsHinted || !game.settings.get(MODULE_ID, "fpsHint")) return;
+    const next = lowerQuality(game.settings.get(MODULE_ID, "quality"));
+    if (!next) return;
+    this._fpsHinted = true;
+    ui.notifications.info(game.i18n.format("F3D.Notify.LowFps", { fps: Math.round(fps), quality: t(`F3D.Settings.Quality.${next}`) }));
+  }
+
   _syncLabels() {
     if (!this.view) return;
     const on = game.settings.get(MODULE_ID, "labels3d");

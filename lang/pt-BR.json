@@ -324,5 +324,13 @@
   "F3D.SettingsMenu.Tab.tokens": "Tokens",
   "F3D.SettingsMenu.Tab.ambience": "Ambiente",
   "F3D.SettingsMenu.Tab.movement": "Movimento",
-  "F3D.SettingsMenu.Tab.performance": "Desempenho"
+  "F3D.SettingsMenu.Tab.performance": "Desempenho",
+  "F3D.Settings.Quality.Name": "Qualidade",
+  "F3D.Settings.Quality.high": "Alta",
+  "F3D.Settings.Quality.medium": "Média",
+  "F3D.Settings.Quality.low": "Baixa",
+  "F3D.Settings.Quality.Hint": "Alta: resolução total e todos os efeitos. Média: resolução menor e menos partículas de clima. Baixa: resolução limitada, sem relevo nas texturas, poucas partículas, sem tremulação das luzes e sem sombreado nas paredes. Use uma menor se a visão 3D estiver lenta.",
+  "F3D.Settings.FpsHint.Name": "Avisar quando a visão 3D estiver lenta",
+  "F3D.Settings.FpsHint.Hint": "Se a taxa de quadros ficar baixa por um tempo, sugere uma qualidade mais leve (uma vez por sessão).",
+  "F3D.Notify.LowFps": "A visão 3D está lenta (cerca de {fps} FPS). Experimente a qualidade \"{quality}\" em Configurar Visão 3D › Desempenho."
 }
