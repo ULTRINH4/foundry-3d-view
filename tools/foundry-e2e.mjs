@@ -777,7 +777,7 @@ await gm.locator('.f3d-lib-btn[data-target="flags.foundry-3d-view.texture"]').fi
 await gm.waitForSelector(".f3d-lib-item", { timeout: 15000 }).catch(() => {});
 const libDialog = await gm.evaluate(() => ({
   items: document.querySelectorAll(".f3d-lib-item").length,
-  thumbs: [...document.querySelectorAll(".f3d-lib-item img")].filter((i) => i.src.startsWith("data:image")).length,
+  thumbs: [...document.querySelectorAll(".f3d-lib-item img")].filter((i) => /\/assets\/textures\/wall-[a-z-]+\.webp$/.test(i.src)).length,
 }));
 await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-library.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.locator('.f3d-lib-item[data-src="f3d:wall/marble"]').click().catch(() => {});
@@ -786,7 +786,7 @@ const picked = await gm.evaluate(() => {
   const el = document.querySelector('[name="flags.foundry-3d-view.texture"]');
   return el?.value ?? el?.querySelector?.("input")?.value ?? null;
 });
-check("texture library: 12 wall thumbnails, picking one fills the field", libDialog.items === 12 && libDialog.thumbs === 12 && picked === "f3d:wall/marble", JSON.stringify({ ...libDialog, picked }));
+check("texture library: 24 walls (23 with pictures), picking one fills the field", libDialog.items === 24 && libDialog.thumbs === 23 && picked === "f3d:wall/marble", JSON.stringify({ ...libDialog, picked }));
 await gm.evaluate((id) => canvas.scene.walls.get(id).sheet.close(), ids.plainWall);
 await sleep(500);
 
@@ -997,6 +997,127 @@ check("spell area (measured template) drawn in 3D and removed with it", play.tem
 check("pings show in 3D", play.ping);
 check("targets show a reticle in 3D", play.target && play.targetGone);
 check("token name shown in 3D following its display mode", play.label && play.labelGone, JSON.stringify(play));
+
+// Shadows, picture textures and the floor texture
+const look = await gm.evaluate(async () => {
+  const c = game.modules.get("foundry-3d-view").api._controller, v = c.view;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = { shadows: v.shadowsOn && !!v.sun.shadow.map && v.terrainMesh.receiveShadow };
+  await game.settings.set("foundry-3d-view", "shadows3d", false);
+  await wait(500);
+  out.shadowsOff = !v.shadowsOn;
+  await game.settings.set("foundry-3d-view", "shadows3d", true);
+  await wait(500);
+  out.shadowsBack = v.shadowsOn;
+  const tex = await v.loadTexture("f3d:wall/sandstone").catch((e) => ({ error: String(e) }));
+  out.picture = tex?.image?.width === 512 && v.libraryNormals.has("f3d:wall/sandstone");
+  out.pictureError = tex?.error ?? null;
+  const floor = await v.loadTexture("f3d:floor/grass").catch(() => null);
+  out.floorPicture = floor?.image?.width === 512;
+  await canvas.scene.setFlag("foundry-3d-view", "style", { floorTexture: "f3d:floor/grass" });
+  await wait(1500);
+  out.floorOption = v.options.floorTexture === "f3d:floor/grass";
+  out.mapWins = !!v.bgTexture && v.terrainMaterials[0].map === v.bgTexture; // this scene has a map
+  await canvas.scene.unsetFlag("foundry-3d-view", "style");
+  await wait(1500);
+  out.floorCleared = !v.options.floorTexture;
+  return out;
+});
+check("shadows are cast, and follow the client setting", look.shadows && look.shadowsOff && look.shadowsBack, JSON.stringify(look));
+check("picture textures load from the module's files (with relief)", look.picture && look.floorPicture, JSON.stringify(look));
+check("floor texture follows the scene style; a map still wins", look.floorOption && look.mapWins && look.floorCleared, JSON.stringify(look));
+
+// Drag ruler: drag your token with the real mouse, it shows the range and distance, drop moves it
+{
+  const plan = await gm.evaluate((id) => {
+    const c = game.modules.get("foundry-3d-view").api._controller, v = c.view, g = v.grid;
+    c.interaction.setMoveMode(null);
+    canvas.tokens.get(id).control({ releaseOthers: true });
+    const doc = canvas.scene.tokens.get(id);
+    const r = c._computeRange(id);
+    let best = null;
+    for (const [k, e] of r?.reach ?? []) {
+      if (!(e.cost > 0)) continue;
+      const cell = { col: k % g.cols, row: Math.floor(k / g.cols) };
+      if (!best || e.cost < best.cost) best = { ...cell, cost: e.cost };
+    }
+    return { x: doc.x, y: doc.y, target: best };
+  }, ids.tokens.hero);
+  // the headless page draws about one frame a second: wait until the camera stops, and press again
+  // if the press missed the token (the camera stays enabled when no drag was armed)
+  let from = null, to = null, armed = false;
+  for (let attempt = 0; attempt < 4 && !armed && plan.target; attempt++) {
+    let last = null;
+    for (let i = 0; i < 12; i++) {
+      await sleep(700);
+      from = await screenOf("token", ids.tokens.hero);
+      if (last && Math.abs(last.x - from.x) < 1 && Math.abs(last.y - from.y) < 1) break;
+      last = from;
+    }
+    to = await screenOf("cell", { col: plan.target.col, row: plan.target.row });
+    await gm.mouse.move(from.x, from.y);
+    await gm.mouse.down();
+    armed = await gm.evaluate(() => game.modules.get("foundry-3d-view").api._controller.view.controls.enabled === false);
+    if (!armed) await gm.mouse.up();
+  }
+  let dragInfo = {}, dropped = null;
+  if (to) {
+    if (!armed) { await gm.mouse.move(from.x, from.y); await gm.mouse.down(); }
+    await gm.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+    await gm.mouse.move(to.x, to.y, { steps: 4 });
+    await sleep(600);
+    dragInfo = await gm.evaluate((id) => {
+      const c = game.modules.get("foundry-3d-view").api._controller;
+      return { mode: c.interaction.moveMode === id, range: !!c.view.moveMesh?.visible, label: document.querySelector(".f3d-ruler-label")?.textContent ?? "", cam: c.view.controls.enabled };
+    }, ids.tokens.hero);
+    await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-drag-ruler.png`) }).catch((e) => console.log("screenshot failed:", e.message));
+    await gm.mouse.up();
+    // wait for the walk to end: the token rests on a grid square again, away from where it started
+    await gm.waitForFunction(({ id, x0, y0 }) => {
+      const g = game.modules.get("foundry-3d-view").api._controller.view.grid, doc = canvas.scene.tokens.get(id);
+      return (doc.x !== x0 || doc.y !== y0) && (doc.x - g.sceneX) % g.size === 0 && (doc.y - g.sceneY) % g.size === 0;
+    }, { id: ids.tokens.hero, x0: plan.x, y0: plan.y }, { timeout: 20000 }).catch(() => {});
+    await sleep(1000);
+    dropped = await gm.evaluate(({ id, t, x0, y0 }) => {
+      const c = game.modules.get("foundry-3d-view").api._controller, g = c.view.grid, doc = canvas.scene.tokens.get(id);
+      // it walks to the square under the pointer (the blue square it was dropped on)
+      return { moved: (doc.x !== x0 || doc.y !== y0) && (doc.x - g.sceneX) % g.size === 0 && (doc.y - g.sceneY) % g.size === 0, x: doc.x, y: doc.y,
+        exact: doc.x === g.sceneX + t.col * g.size && doc.y === g.sceneY + t.row * g.size, mode: c.interaction.moveMode, cam: c.view.controls.enabled };
+    }, { id: ids.tokens.hero, t: plan.target, x0: plan.x, y0: plan.y });
+    // put it back, through walls if the drop crossed one (a plain update would stop against the wall)
+    await gm.evaluate(({ id, x, y }) => canvas.scene.tokens.get(id).move([{ x, y }], { constrainOptions: { ignoreWalls: true, ignoreCost: true }, animate: false }), { id: ids.tokens.hero, x: plan.x, y: plan.y });
+    await gm.waitForFunction(({ id, x, y }) => { const d = canvas.scene.tokens.get(id); return d.x === x && d.y === y && !canvas.tokens.get(id).animationContexts?.size; }, { id: ids.tokens.hero, x: plan.x, y: plan.y }, { timeout: 20000 }).catch(() => {});
+    await sleep(1000);
+  }
+  check("drag ruler: dragging your token shows its squares and the distance, camera held", !!to && dragInfo.mode && dragInfo.range && /\d/.test(dragInfo.label) && dragInfo.cam === false, JSON.stringify({ plan, dragInfo }));
+  check("drag ruler: dropping moves the token in Foundry, to a whole square", !!dropped?.moved && !dropped.mode && dropped.cam === true, JSON.stringify(dropped));
+}
+
+// GM free move (no path: outside the range) goes through walls and still lands on a square
+const gmFree = await gm.evaluate(async (id) => {
+  const c = game.modules.get("foundry-3d-view").api._controller, g = c.view.grid;
+  const doc = canvas.scene.tokens.get(id), tok = canvas.tokens.get(id);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const start = { x: doc.x, y: doc.y };
+  let cell = null;
+  for (const [dc, dr] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) {
+    const x = doc.x + dc * g.size, y = doc.y + dr * g.size;
+    if (x < g.sceneX || y < g.sceneY || x >= g.sceneX + g.sceneWidth || y >= g.sceneY + g.sceneHeight) continue;
+    if (tok.checkCollision({ x: x + g.size / 2, y: y + g.size / 2 }, { type: "move", mode: "any" })) { cell = { col: (x - g.sceneX) / g.size, row: (y - g.sceneY) / g.size, x, y }; break; }
+  }
+  if (!cell) return { skipped: true };
+  await c._moveToken(id, { col: cell.col, row: cell.row }, null, 0);
+  for (let i = 0; i < 30 && tok.animationContexts?.size; i++) await wait(500);
+  await wait(800);
+  const out = { wall: true, landed: doc.x === cell.x && doc.y === cell.y, at: [doc.x, doc.y], want: [cell.x, cell.y] };
+  // back through the wall: a plain update would stop against it
+  await doc.move([start], { constrainOptions: { ignoreWalls: true, ignoreCost: true }, animate: false });
+  for (let i = 0; i < 30 && tok.animationContexts?.size; i++) await wait(500);
+  await wait(1000);
+  out.restored = doc.x === start.x && doc.y === start.y;
+  return out;
+}, ids.tokens.hero);
+check("GM free move crosses a wall and lands on the square (not stopped against the wall)", gmFree.skipped || (gmFree.landed && gmFree.restored), JSON.stringify(gmFree));
 
 // Token base: world setting
 await gm.evaluate(() => game.settings.set("foundry-3d-view", "tokenBase", "stone"));

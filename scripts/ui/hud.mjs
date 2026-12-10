@@ -166,7 +166,7 @@ export function createHud(root, o) {
   // Shortcuts panel ("?") and the first-time welcome card
   let helpPanel = null;
   const SHORTCUTS = [
-    ["Q / E", "rotate"], ["C", "walls"], ["M", "move"], ["W A S D / ← ↑ → ↓", "step"], ["Enter", "confirm"], ["Esc", "cancel"],
+    ["Q / E", "rotate"], ["C", "walls"], ["M", "move"], ["W A S D / ← ↑ → ↓", "step"], ["Enter", "confirm"], ["Esc", "cancel"], ["F3D.Help.DragTokenKey", "dragToken"],
     ["T", "target"], ["F3D.Help.RightClick", "hud"], ["F3D.Help.Drag", "pan"], ["F3D.Help.Wheel", "zoom"], ["Shift + V", "toggle"],
     ...(o.isGM ? [["R · + / − · Delete", "assets"]] : []),
   ];

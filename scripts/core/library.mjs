@@ -6,23 +6,39 @@
 
 export const LIBRARY_PREFIX = "f3d:";
 
-/** @typedef {{id:string, kind:"wall"|"door"|"window"|"glass", name:string, alpha?:boolean}} LibraryEntry */
+/**
+ * `img`: the texture is a picture file (assets/textures/<kind>-<name>.webp, AI-generated); the
+ * older ones also keep their code-drawn version as a fallback.
+ * @typedef {{id:string, kind:"wall"|"door"|"window"|"glass"|"floor", name:string, alpha?:boolean, img?:boolean}} LibraryEntry
+ */
 
 /** @type {LibraryEntry[]} */
 export const LIBRARY = [
   // Walls
-  { id: "wall/stone-blocks", kind: "wall", name: "StoneBlocks" },
-  { id: "wall/dungeon-stone", kind: "wall", name: "DungeonStone" },
-  { id: "wall/red-brick", kind: "wall", name: "RedBrick" },
-  { id: "wall/mossy-brick", kind: "wall", name: "MossyBrick" },
-  { id: "wall/planks", kind: "wall", name: "Planks" },
-  { id: "wall/log-cabin", kind: "wall", name: "LogCabin" },
-  { id: "wall/plaster", kind: "wall", name: "Plaster" },
-  { id: "wall/timber-frame", kind: "wall", name: "TimberFrame" },
-  { id: "wall/cave-rock", kind: "wall", name: "CaveRock" },
-  { id: "wall/marble", kind: "wall", name: "Marble" },
-  { id: "wall/metal-panels", kind: "wall", name: "MetalPanels" },
-  { id: "wall/hedge", kind: "wall", name: "Hedge" },
+  { id: "wall/stone-blocks", kind: "wall", name: "StoneBlocks", img: true },
+  { id: "wall/dungeon-stone", kind: "wall", name: "DungeonStone", img: true },
+  { id: "wall/red-brick", kind: "wall", name: "RedBrick", img: true },
+  { id: "wall/mossy-brick", kind: "wall", name: "MossyBrick", img: true },
+  { id: "wall/planks", kind: "wall", name: "Planks", img: true },
+  { id: "wall/log-cabin", kind: "wall", name: "LogCabin", img: true },
+  { id: "wall/plaster", kind: "wall", name: "Plaster", img: true },
+  { id: "wall/timber-frame", kind: "wall", name: "TimberFrame", img: true },
+  { id: "wall/cave-rock", kind: "wall", name: "CaveRock", img: true },
+  { id: "wall/marble", kind: "wall", name: "Marble", img: true },
+  { id: "wall/metal-panels", kind: "wall", name: "MetalPanels", img: true },
+  { id: "wall/hedge", kind: "wall", name: "Hedge", img: true },
+  { id: "wall/burnt-brick", kind: "wall", name: "BurntBrick", img: true },
+  { id: "wall/mossy-stone", kind: "wall", name: "MossyStone", img: true },
+  { id: "wall/dark-wood", kind: "wall", name: "DarkWood", img: true },
+  { id: "wall/rusty-metal", kind: "wall", name: "RustyMetal", img: true },
+  { id: "wall/ice", kind: "wall", name: "Ice", img: true },
+  { id: "wall/sandstone", kind: "wall", name: "Sandstone", img: true },
+  { id: "wall/ship-hull", kind: "wall", name: "ShipHull", img: true },
+  { id: "wall/old-plaster", kind: "wall", name: "OldPlaster", img: true },
+  { id: "wall/fieldstone", kind: "wall", name: "Fieldstone", img: true },
+  { id: "wall/adobe", kind: "wall", name: "Adobe", img: true },
+  { id: "wall/obsidian", kind: "wall", name: "Obsidian", img: true },
+  { id: "wall/wallpaper", kind: "wall", name: "Wallpaper" },
   // Doors
   { id: "door/wood", kind: "door", name: "WoodDoor" },
   { id: "door/reinforced", kind: "door", name: "ReinforcedDoor" },
@@ -32,8 +48,17 @@ export const LIBRARY = [
   { id: "door/scifi", kind: "door", name: "SciFiDoor" },
   { id: "door/barn", kind: "door", name: "BarnDoor" },
   // Window frames (the solid parts around the pane)
-  { id: "window/wood-frame", kind: "window", name: "WoodFrame" },
+  { id: "window/wood-frame", kind: "window", name: "WoodFrame", img: true },
   { id: "window/stone-frame", kind: "window", name: "StoneFrame" },
+  // Floors (used when the scene has no background image)
+  { id: "floor/flagstone", kind: "floor", name: "Flagstone" },
+  { id: "floor/wood-boards", kind: "floor", name: "WoodBoards" },
+  { id: "floor/grass", kind: "floor", name: "Grass" },
+  { id: "floor/dirt", kind: "floor", name: "Dirt" },
+  { id: "floor/sand", kind: "floor", name: "Sand" },
+  { id: "floor/snow", kind: "floor", name: "Snow" },
+  { id: "floor/cobblestone", kind: "floor", name: "Cobblestone" },
+  { id: "floor/tiles", kind: "floor", name: "Tiles" },
   // Glass
   { id: "glass/clear", kind: "glass", name: "ClearGlass", alpha: true },
   { id: "glass/frosted", kind: "glass", name: "FrostedGlass", alpha: true },
@@ -59,6 +84,18 @@ export function libraryOf(kind) {
 
 export const lib = (id) => LIBRARY_PREFIX + id;
 
+/** File name of a library picture ("wall/marble" -> "wall-marble.webp"). */
+export const libraryFile = (id) => `${String(id).replace("/", "-")}.webp`;
+
+/** How many grid squares one floor tile covers. */
+export const FLOOR_TILE_SQUARES = 3;
+
+/** Texture repeats for a floor covering a scene of `width` x `height` pixels. */
+export function floorRepeat(width, height, gridSize, squares = FLOOR_TILE_SQUARES) {
+  const s = Math.max(1, Number(gridSize) || 100) * Math.max(0.25, Number(squares) || FLOOR_TILE_SQUARES);
+  return { x: Math.max(1, width / s), y: Math.max(1, height / s) };
+}
+
 /**
  * Ambience themes: one click sets a scene's walls, doors, window frames, glass, background ("sky")
  * colour and whether dust floats in the air.
@@ -75,6 +112,7 @@ export const THEMES = Object.freeze({
 export const THEME_LIST = Object.keys(THEMES);
 
 const STYLE_KEYS = ["wallTexture", "doorTexture", "windowTexture", "glassTexture"];
+const THEME_FLOORS = { dungeon: "floor/flagstone", tavern: "floor/wood-boards", castle: "floor/flagstone", cave: "floor/dirt", village: "floor/grass", mansion: "floor/tiles", scifi: null };
 
 /**
  * The wall style for a scene: the scene's own picks win, then its theme, then the world settings.
@@ -91,6 +129,9 @@ export function resolveSceneStyle(world, scene = {}) {
     if (v) out[k] = v;
   }
   if (scene?.wallTexture || theme?.wallTexture) out.wallMode = "texture";
+  // Floor: only drawn when the scene has no background image (see View3D#setFloorTexture)
+  const themeFloor = theme ? THEME_FLOORS[scene.theme] : null;
+  out.floorTexture = scene?.floorTexture || (themeFloor ? lib(themeFloor) : null);
   out.sky = scene?.sky || theme?.sky || null;
   out.dust = typeof scene?.dust === "boolean" ? scene.dust : !!theme?.dust;
   return out;

@@ -8,12 +8,14 @@
  *    mouse, or the arrow keys / WASD (relative to the camera, which follows it); a yellow arrow
  *    shows the path. Click or Enter on a blue square: the token walks there and move mode ends.
  *    Esc, right-click or M leave move mode.
+ *  - **drag** one of your tokens: the same squares, arrow and distance follow the pointer (a drag
+ *    ruler, as on the 2D canvas); let go on a blue square and it walks there. Esc cancels.
  *  - outside move mode a click on the floor does nothing (no accidental moves); arrows / WASD
  *    step the selected tokens one square, relative to the screen ("up" = away from the camera)
  *  - C: walls up / cutaway / down
  *  - click a door: open/close it; Q/E: rotate the camera
  *  - right-click on one of your tokens: Foundry's Token HUD; right-click elsewhere: release
- * Dragging still moves the camera. The adapter (Foundry or the dev page) decides what each action
+ * Dragging anywhere else still moves the camera. The adapter (Foundry or the dev page) decides what each action
  * really does.
  */
 import { pathTo, cursorStep, tokenAnchorCell } from "../core/movement.mjs";
@@ -52,6 +54,15 @@ export function createInteraction(view, o) {
   let cursor = null;
   let moveMode = null; // id of the token in move mode
   let lastHeal = 0;
+  let drag = null; // { id, active } while the pointer is held down on one of your tokens
+  const DRAG_START = 6; // px before a press on a token becomes a drag
+
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    view.controls.enabled = true;
+    canvas.style.cursor = "";
+  };
 
   const g = () => view.grid;
   const tokenCell = (id) => {
@@ -185,9 +196,46 @@ export function createInteraction(view, o) {
 
   const onDown = (ev) => {
     down = { x: ev.clientX, y: ev.clientY, button: ev.button };
+    endDrag();
+    if (ev.button !== 0 || o.isBusy()) return;
+    // A press on one of your tokens may become a drag: keep the camera still meanwhile.
+    const hit = view.pick(ev.clientX, ev.clientY);
+    if (hit?.type === "token" && o.canControl(hit.id)) {
+      drag = { id: hit.id, active: false };
+      view.controls.enabled = false;
+    }
+  };
+
+  /** Pointer moved with a token held: start the drag past a few pixels, then follow the pointer. */
+  const dragMove = (ev) => {
+    if (!drag.active) {
+      if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < DRAG_START) return;
+      if (selectedId() !== drag.id) o.onSelectToken(drag.id, false);
+      setMoveMode(drag.id);
+      if (moving() !== drag.id) return endDrag(); // could not take it (not selectable right now)
+      drag.active = true;
+      canvas.style.cursor = "grabbing";
+    }
+    if (moving() !== drag.id) return endDrag(); // cancelled (Esc, right-click, selection changed)
+    const cell = view.pickCell(ev.clientX, ev.clientY);
+    if (cell && !(cursor && cell.col === cursor.col && cell.row === cursor.row)) setCursor(cell);
+  };
+
+  /** Let go: walk to the square under the pointer, or just leave move mode. */
+  const dragDrop = () => {
+    const id = drag.id;
+    endDrag();
+    if (moving() !== id) return;
+    const from = tokenCell(id);
+    if (!cursor || (from && from.col === cursor.col && from.row === cursor.row) || !confirmAt(cursor)) setMoveMode(null);
   };
 
   const onUp = (ev) => {
+    if (drag?.active) {
+      down = null;
+      return dragDrop();
+    }
+    endDrag();
     if (!down || o.isBusy()) return (down = null);
     const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
     const btn = down.button;
@@ -239,6 +287,7 @@ export function createInteraction(view, o) {
   let lastPointer = null;
   const onMove = (ev) => {
     lastPointer = { x: ev.clientX, y: ev.clientY };
+    if (drag && ev.buttons & 1 && !o.isBusy()) return dragMove(ev);
     if (ev.buttons || o.isBusy() || !moving()) return;
     const cell = view.pickCell(ev.clientX, ev.clientY);
     if (!cell) return;
@@ -324,6 +373,7 @@ export function createInteraction(view, o) {
   canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointerup", onUp);
   canvas.addEventListener("pointermove", onMove);
+  canvas.addEventListener("pointercancel", endDrag);
   canvas.addEventListener("pointerenter", onEnter);
   canvas.addEventListener("pointerleave", onLeave);
   window.addEventListener("keydown", onKey, true);
@@ -351,6 +401,8 @@ export function createInteraction(view, o) {
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointerup", onUp);
       canvas.removeEventListener("pointermove", onMove);
+      canvas.removeEventListener("pointercancel", endDrag);
+      endDrag();
       canvas.removeEventListener("pointerenter", onEnter);
       canvas.removeEventListener("pointerleave", onLeave);
       window.removeEventListener("keydown", onKey, true);

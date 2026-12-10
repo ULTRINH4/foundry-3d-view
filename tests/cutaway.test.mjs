@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { makeGrid } from "../scripts/core/coords.mjs";
-import { indoorMap, roomMap, wallCutDecision, occludingWalls, normalizeCutMode } from "../scripts/core/cutaway.mjs";
+import { indoorMap, roomMap, wallCutDecision, occludingWalls, normalizeCutMode, realRooms, holdCuts } from "../scripts/core/cutaway.mjs";
 
 const grid = makeGrid({ size: 100, sceneX: 0, sceneY: 0, sceneWidth: 1000, sceneHeight: 1000, distance: 5 });
 const K = (c, r) => r * grid.cols + c;
@@ -95,5 +95,39 @@ describe("modes", () => {
     expect(normalizeCutMode(false)).toBe("up");
     expect(normalizeCutMode("down")).toBe("down");
     expect(normalizeCutMode(undefined)).toBe("cutaway");
+  });
+});
+
+describe("rooms that count (realRooms)", () => {
+  const grid = { sceneX: 0, sceneY: 0, size: 100, cols: 4, rows: 2 };
+  // two enclosed areas: room 1 (cols 0-1) and room 2 (col 3); col 2 is outdoors
+  const raw = Int32Array.from([1, 1, 0, 2, 1, 1, 0, 2]);
+  it("with no door and nobody inside anywhere, every enclosed area counts", () => {
+    expect(realRooms(raw, grid, [], [])).toBe(raw);
+  });
+  it("a room with a door on its edge is real; a sealed block becomes outdoors", () => {
+    const out = realRooms(raw, grid, [[200, 0, 200, 100]], []); // door between col 1 and col 2
+    expect([...out]).toEqual([1, 1, 0, 0, 1, 1, 0, 0]);
+  });
+  it("a token inside makes its room real", () => {
+    const out = realRooms(raw, grid, [], [{ x: 350, y: 150 }]);
+    expect([...out]).toEqual([0, 0, 0, 2, 0, 0, 0, 2]);
+    expect(realRooms(raw, grid, [], [{ x: 250, y: 50 }, { x: -50, y: 50 }])).toBe(raw); // outdoors / off the map
+  });
+});
+
+describe("holding a wall's state (holdCuts)", () => {
+  const walls = (changedAt, pinned = false) => [{ id: "a", pinned, changedAt }];
+  it("a wall that changed long ago follows what is wanted", () => {
+    expect(holdCuts(new Set(), new Set(["a"]), walls(0), 10)).toEqual({ next: new Set(["a"]), changed: ["a"] });
+    expect(holdCuts(new Set(["a"]), new Set(), walls(0), 10)).toEqual({ next: new Set(), changed: ["a"] });
+  });
+  it("a wall that just changed keeps its state", () => {
+    expect(holdCuts(new Set(), new Set(["a"]), walls(9.5), 10)).toEqual({ next: new Set(), changed: [] });
+    expect(holdCuts(new Set(["a"]), new Set(), walls(9.5), 10)).toEqual({ next: new Set(["a"]), changed: [] });
+  });
+  it("pinned walls never wait, and an unchanged wall is not reported", () => {
+    expect(holdCuts(new Set(), new Set(["a"]), walls(9.9, true), 10).next.has("a")).toBe(true);
+    expect(holdCuts(new Set(["a"]), new Set(["a"]), walls(9.9), 10)).toEqual({ next: new Set(["a"]), changed: [] });
   });
 });

@@ -38,6 +38,7 @@ export function injectSceneConfig(app, html) {
     ${row(t("F3D.Settings.DoorTexture.Name"), textureField(F("doorTexture"), style.doorTexture ?? "", "door"))}
     ${row(t("F3D.Settings.WindowTexture.Name"), textureField(F("windowTexture"), style.windowTexture ?? "", "window"))}
     ${row(t("F3D.Settings.GlassTexture.Name"), textureField(F("glassTexture"), style.glassTexture ?? "", "glass"))}
+    ${row(t("F3D.Scene.Floor"), textureField(F("floorTexture"), style.floorTexture ?? "", "floor"), t("F3D.Scene.FloorHint"))}
     ${row(t("F3D.Scene.Sky"), `<input type="text" name="${F("sky")}" value="${esc(style.sky ?? "")}" placeholder="#0a0c14">`, t("F3D.Scene.SkyHint"))}
     ${row(t("F3D.Scene.Dust"), `<select name="${F("dust")}" data-dtype="String">${dust}</select>`)}
     <p class="hint">${t("F3D.Scene.Hint")}</p>`;

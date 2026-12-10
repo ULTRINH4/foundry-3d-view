@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { QUALITY_LEVELS, qualityPreset, normalizeQuality, effectivePixelRatio, lowerQuality, createFpsMonitor } from "../scripts/core/quality.mjs";
+import { shadowWindow, SHADOW_REACH, QUALITY_LEVELS, qualityPreset, normalizeQuality, effectivePixelRatio, lowerQuality, createFpsMonitor } from "../scripts/core/quality.mjs";
 
 describe("quality presets", () => {
   it("unknown values fall back to high", () => {
@@ -27,6 +27,32 @@ describe("quality presets", () => {
     expect(lowerQuality("high")).toBe("medium");
     expect(lowerQuality("medium")).toBe("low");
     expect(lowerQuality("low")).toBe(null);
+  });
+});
+
+describe("shadows", () => {
+  it("presets: none on low, sharper on high", () => {
+    expect(qualityPreset("low").shadows).toBe(0);
+    expect(qualityPreset("medium").shadows).toBeLessThan(qualityPreset("high").shadows);
+  });
+  it("a small scene is covered whole, whatever the camera looks at", () => {
+    const s = { minX: 0, minZ: 0, maxX: 24, maxZ: 18 };
+    const a = shadowWindow(s, { x: 3, z: 3 }, 2048), b = shadowWindow(s, { x: 20, z: 15 }, 2048);
+    expect(a).toEqual(b);
+    expect(a.x).toBe(12);
+    expect(a.z).toBe(9);
+    expect(a.extent).toBeGreaterThan(15);
+    expect(a.extent).toBeLessThanOrEqual(SHADOW_REACH);
+  });
+  it("a big scene uses a window around the camera target, snapped to texels", () => {
+    const s = { minX: 0, minZ: 0, maxX: 120, maxZ: 120 };
+    const w = shadowWindow(s, { x: 50.003, z: 70.002 }, 2048);
+    expect(w.extent).toBe(SHADOW_REACH);
+    const texel = (2 * SHADOW_REACH) / 2048;
+    expect(Math.abs(w.x - 50.003)).toBeLessThanOrEqual(texel / 2 + 1e-9);
+    expect(w.x / texel).toBeCloseTo(Math.round(w.x / texel), 6);
+    // a move smaller than half a texel keeps the same window (no shimmer)
+    expect(shadowWindow(s, { x: w.x + texel * 0.3, z: w.z }, 2048).x).toBe(w.x);
   });
 });
 

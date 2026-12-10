@@ -1,13 +1,33 @@
 import { describe, it, expect } from "vitest";
-import { LIBRARY, THEMES, THEME_LIST, libraryOf, libraryEntry, isLibrarySrc, resolveSceneStyle, weatherFor, flickerFactor, tokenBaseFor, isModelBase, parseWorldBases } from "../scripts/core/library.mjs";
+import { existsSync, readdirSync } from "node:fs";
+import { libraryFile, floorRepeat, LIBRARY, THEMES, THEME_LIST, libraryOf, libraryEntry, isLibrarySrc, resolveSceneStyle, weatherFor, flickerFactor, tokenBaseFor, isModelBase, parseWorldBases } from "../scripts/core/library.mjs";
 
 describe("texture library", () => {
   it("has the agreed set", () => {
-    expect(libraryOf("wall").length).toBe(12);
+    expect(libraryOf("wall").length).toBe(24);
+    expect(libraryOf("floor").length).toBe(8);
     expect(libraryOf("door").length).toBe(7);
     expect(libraryOf("window").length).toBe(2);
     expect(libraryOf("glass").length).toBe(3);
     expect(new Set(LIBRARY.map((e) => e.id)).size).toBe(LIBRARY.length);
+  });
+  it("every picture texture has its file, and nothing else is in the folder", () => {
+    const withPicture = LIBRARY.filter((e) => e.img);
+    expect(withPicture.length).toBe(24);
+    for (const e of withPicture) expect(existsSync(new URL(`../assets/textures/${libraryFile(e.id)}`, import.meta.url)), e.id).toBe(true);
+    expect(readdirSync(new URL("../assets/textures/", import.meta.url)).sort()).toEqual(withPicture.map((e) => libraryFile(e.id)).sort());
+    expect(libraryFile("wall/red-brick")).toBe("wall-red-brick.webp");
+    // see-through textures stay drawn in code
+    expect(LIBRARY.filter((e) => e.alpha && e.img)).toEqual([]);
+  });
+  it("floors: tile size and theme defaults", () => {
+    expect(floorRepeat(3000, 1500, 100)).toEqual({ x: 10, y: 5 });
+    expect(floorRepeat(100, 100, 100)).toEqual({ x: 1, y: 1 });
+    expect(resolveSceneStyle({}, { theme: "tavern" }).floorTexture).toBe("f3d:floor/wood-boards");
+    expect(resolveSceneStyle({}, { theme: "tavern", floorTexture: "f3d:floor/snow" }).floorTexture).toBe("f3d:floor/snow");
+    expect(resolveSceneStyle({}, { theme: "scifi" }).floorTexture).toBe(null);
+    expect(resolveSceneStyle({}, {}).floorTexture).toBe(null);
+    expect(libraryEntry(resolveSceneStyle({}, { theme: "cave" }).floorTexture).kind).toBe("floor");
   });
   it("library paths", () => {
     expect(isLibrarySrc("f3d:wall/marble")).toBe(true);

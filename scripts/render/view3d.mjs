@@ -17,13 +17,14 @@ import { unlitBrightness } from "../core/lighting.mjs";
 import { createBuiltinModel, isCustomModel, loadCustomModel } from "./models.mjs";
 import { FOG } from "../core/vision.mjs";
 import { CUT_MODES, normalizeCutMode, roomMap, wallCutDecision, occludingWalls } from "../core/cutaway.mjs";
-import { isLibrarySrc, libraryEntry, flickerFactor, tokenBaseFor, TOKEN_BASES, BASE_HEIGHTS, isModelBase } from "../core/library.mjs";
+import { floorRepeat, isLibrarySrc, libraryEntry, flickerFactor, tokenBaseFor, TOKEN_BASES, BASE_HEIGHTS, isModelBase } from "../core/library.mjs";
 import { buildBase, imageMainColor } from "./token-bases.mjs";
-import { drawLibraryTexture } from "./texture-library.mjs";
+import { loadLibraryTexture } from "./texture-library.mjs";
 import { Ambience } from "./ambience.mjs";
 import { PlayOverlays } from "./overlays.mjs";
+import { updateCutSet } from "./cutaway-view.mjs";
 import { FOG_VERTEX_PARS, FOG_FRAGMENT_PARS, WALL_UV_PARS, WALL_UV_COMMON, WALL_MAP_VERTEX, WALL_TEX_VERTEX } from "./shaders.mjs";
-import { qualityPreset, normalizeQuality, effectivePixelRatio, createFpsMonitor } from "../core/quality.mjs";
+import { qualityPreset, normalizeQuality, effectivePixelRatio, createFpsMonitor, shadowWindow } from "../core/quality.mjs";
 import {
   SPRITE_FACING, tokenFacingYaw, directionRow, animationColumn, sheetCellUV, snapTacticsYaw,
 } from "../core/sprites.mjs";
@@ -44,6 +45,7 @@ const DEFAULTS = {
   quality: "high", // preset (core/quality.mjs): pixel ratio, relief maps, particles, flicker, wall shading
   weather3d: true, // Foundry scene weather as 3D particles
   dust3d: true, // dust in the air when the scene's theme asks for it
+  shadows3d: true, // walls, doors, props and token bases cast shadows (off in the low quality preset)
   wallTextureFit: "repeat", // wall textures: "repeat" (keeps proportions) or "height" (spans the wall)
   doorTextureMode: "fit", // door textures: "fit" (one image per leaf) or "repeat"
   cutMode: "cutaway", // walls: "up", "cutaway" (The Sims: front walls of each room sink) or "down"
@@ -138,7 +140,13 @@ export class View3D {
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x404050, 1.6);
     this.sun = new THREE.DirectionalLight(0xffffff, 1.6);
     this.sun.position.set(-0.6, 1, 0.35);
-    this.scene.add(this.hemi, this.sun);
+    this.scene.add(this.hemi, this.sun, this.sun.target);
+    // Shadows from the "sun": one shadow map; _applyShadows / _updateShadows keep it set up.
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.04;
+    this._applyShadows();
     // Fixed pool so the shader light count never changes (no recompiles while lights move).
     this.lightPool = [];
     for (let i = 0; i < this.options.maxLights; i++) {
@@ -321,6 +329,8 @@ export class View3D {
       this._fogged(new THREE.MeshLambertMaterial({ map: this.bgTexture, color: this.bgTexture ? 0x9a9a9a : 0x3b4a20 })),
     ];
     this._buildTerrain();
+    if (this.options.floorTexture) await this.setFloorTexture(this.options.floorTexture);
+    if (this._disposed) return;
     await this._buildLevelFloors(model.levels ?? []);
 
     for (const w of model.walls ?? []) this.upsertWall(w);
@@ -388,7 +398,9 @@ export class View3D {
     for (const gr of arr.groups) geo.addGroup(gr.start, gr.count, gr.materialIndex);
     geo.computeBoundingSphere();
     this.terrainMesh = new THREE.Mesh(geo, this.terrainMaterials);
+    this.terrainMesh.receiveShadow = true;
     this.terrainMesh.name = "terrain";
+    this._shadowKey = null; // new scene bounds: place the shadow map again
     this.world.add(this.terrainMesh);
 
     if (this.options.showGrid) {
@@ -409,6 +421,7 @@ export class View3D {
       if (!tex) continue;
       const mat = this._fogged(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.5 }), "strict");
       const mesh = new THREE.Mesh(this.planeGeometry, mat);
+      mesh.receiveShadow = true;
       const bg = lv.background;
       const c = canvasToWorld(g, (bg.x ?? g.sceneX) + (bg.width ?? g.sceneWidth) / 2, (bg.y ?? g.sceneY) + (bg.height ?? g.sceneHeight) / 2);
       mesh.position.set(c.x, levelFloorY(lv, g), c.z);
@@ -537,6 +550,7 @@ export class View3D {
       const pivot = new THREE.Group();
       pivot.rotation.y = pose.angle;
       const mesh = new THREE.Mesh(this.boxGeometry, doorMat);
+      mesh.castShadow = mesh.receiveShadow = true;
       const height = pose.top - pose.bottom;
       this._placeDoorLeaf(pivot, mesh, pose, height * cut);
       mesh.userData.wallId = w.id;
@@ -550,6 +564,7 @@ export class View3D {
       const box = wallBox(w, this.grid, { ...opts, thickness: this.options.wallThickness * 0.5 });
       const gkey = glassMaterialKey(w, { glassTexture: this.options.glassTexture });
       const mesh = new THREE.Mesh(this.boxGeometry, this._wallMaterial(gkey));
+      mesh.castShadow = mesh.receiveShadow = true;
       const height = box.top - box.bottom;
       mesh.position.set(box.cx, box.bottom, box.cz);
       mesh.rotation.y = box.angle;
@@ -568,6 +583,8 @@ export class View3D {
       group.rotation.y = box.angle;
       const part = (s, mat, thick) => {
         const m = new THREE.Mesh(this.boxGeometry, mat);
+        m.castShadow = !mat.transparent; // the frame casts a shadow, the glass does not
+        m.receiveShadow = true;
         m.position.y = s.bottom;
         m.scale.set(box.length + (thick === box.thickness ? box.thickness : 0), s.top - s.bottom, thick);
         m.userData.wallId = w.id;
@@ -1011,6 +1028,7 @@ export class View3D {
     const mesh = new THREE.InstancedMesh(this.wallGeometry, this._wallMaterial(key), capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
+    mesh.castShadow = mesh.receiveShadow = true;
     mesh.name = "walls";
     mesh.userData.isWallBatch = true;
     mesh.count = 0;
@@ -1080,134 +1098,7 @@ export class View3D {
    *  - per-wall overrides ("always up" / "always cut") win.
    */
   _updateCutSet(dt) {
-    // Real time: holds and the settle delay must not stretch when the frame rate is low.
-    const now = this._clock ?? 0;
-    const cam = this.camera.position, tgt = this.controls.target;
-    // 0.1 precision: the orbit damping's last tiny drift doesn't count as moving
-    const key = [cam.x, cam.y, cam.z, tgt.x, tgt.z, this.camera.zoom ?? 1].map((v) => v.toFixed(1)).join(",");
-    if (key !== this._camKey) {
-      this._camKey = key;
-      this._camMovedAt = now;
-    }
-    this._cutCheck = (this._cutCheck ?? Infinity) + dt;
-    const force = !this._cutSet || !this._indoor || this._cutDirty;
-    if (!force) {
-      if (now - (this._camMovedAt ?? -Infinity) < 0.3) return; // the camera is moving: keep the walls as they are
-      if (this._cutCheck < 0.5 && this._cutDoneKey === key) return;
-    }
-    this._cutCheck = 0;
-    this._cutDoneKey = key;
-    this._cutDirty = false;
-    if (!this._indoor) {
-      // Rooms per level, from every drawn wall (doors included, open or not).
-      const byLevel = new Map();
-      for (const [, w] of this.walls) {
-        const lv = w.data.levelIndex ?? 0;
-        if (!byLevel.has(lv)) byLevel.set(lv, []);
-        byLevel.get(lv).push(w.data);
-      }
-      this._indoor = new Map([...byLevel].map(([lv, list]) => [lv, roomMap(list, this.grid)]));
-      this._lastFocus = null;
-    }
-    const g = this.grid;
-    // Rooms that count: a block of solid rock enclosed by walls has no door and nobody in it, so
-    // it is treated as outdoors (its walls behave like back walls). Rooms with a door on their
-    // edge or a token inside are real. With no such room at all, every enclosed area counts.
-    const roomsByLevel = new Map();
-    for (const [lv, raw] of this._indoor) {
-      const real = new Set();
-      const at = (x, y) => {
-        const col = Math.floor((x - g.sceneX) / g.size), row = Math.floor((y - g.sceneY) / g.size);
-        return col >= 0 && row >= 0 && col < g.cols && row < g.rows ? raw[row * g.cols + col] : 0;
-      };
-      for (const [, w] of this.walls) {
-        if (!(w.data.door > 0) || (w.data.levelIndex ?? 0) !== lv) continue;
-        const [ax, ay, bx, by] = w.data.c;
-        const len = Math.hypot(bx - ax, by - ay) || 1;
-        const nx = (-(by - ay) / len) * g.size * 0.5, ny = ((bx - ax) / len) * g.size * 0.5;
-        const mx = (ax + bx) / 2, my = (ay + by) / 2;
-        for (const s of [1, -1]) {
-          const r = at(mx + s * nx, my + s * ny);
-          if (r > 0) real.add(r);
-        }
-      }
-      for (const [, t] of this.tokens) {
-        if ((t.data.levelIndex ?? 0) !== lv) continue;
-        const p = worldToCanvas(g, t.group.position.x, t.group.position.z);
-        const r = at(p.x, p.y);
-        if (r > 0) real.add(r);
-      }
-      roomsByLevel.set(lv, real.size ? Int32Array.from(raw, (v) => (real.has(v) ? v : 0)) : raw);
-    }
-    // An orthographic (tactics) camera looks along one direction: decide from a point far along
-    // it, so panning doesn't change which side of a wall faces the camera.
-    const eye = this.camera.isOrthographicCamera
-      ? tgt.clone().add(cam.clone().sub(tgt).normalize().multiplyScalar(500))
-      : cam;
-    const camCanvas = worldToCanvas(g, eye.x, eye.z);
-    const roomAtToken = (t, rooms) => {
-      const p = worldToCanvas(g, t.group.position.x, t.group.position.z);
-      const col = Math.floor((p.x - g.sceneX) / g.size), row = Math.floor((p.y - g.sceneY) / g.size);
-      return col >= 0 && row >= 0 && col < g.cols && row < g.rows ? rooms[row * g.cols + col] : 0;
-    };
-    // Focus: selected tokens, else the active combatant, else keep the last focus.
-    let focusTokens = [...this.tokens.values()].filter((t) => t.ring.visible && t.group.visible);
-    if (!focusTokens.length && this.activeTokenId) {
-      const a = this.tokens.get(this.activeTokenId);
-      if (a?.group.visible) focusTokens = [a];
-    }
-    let focusByLevel = this._lastFocus ?? new Map();
-    if (focusTokens.length) {
-      focusByLevel = new Map();
-      for (const [lv, rooms] of roomsByLevel) {
-        const set = new Set();
-        for (const t of focusTokens) {
-          const r = roomAtToken(t, rooms);
-          if (r > 0) set.add(r);
-        }
-        focusByLevel.set(lv, set);
-      }
-      this._lastFocus = focusByLevel;
-    }
-    const prev = this._cutSet ?? new Set();
-    const want = new Set();
-    const segs = [];
-    for (const [id, w] of this.walls) {
-      if (!this._levelVisible(w.data.levelIndex)) continue;
-      const override = w.data.cutOverride;
-      if (override === "down") want.add(id);
-      if (override) continue;
-      const rooms = roomsByLevel.get(w.data.levelIndex ?? 0);
-      const d = rooms ? wallCutDecision(w.data.c, camCanvas, rooms, g, { focusRooms: focusByLevel.get(w.data.levelIndex ?? 0) ?? new Set() }) : false;
-      if (d === true || (d === null && prev.has(id))) want.add(id);
-      if (w.box) {
-        // A wall already cut for a token keeps a margin (longer, taller) before it rises again.
-        const m = prev.has(id) ? 0.35 : 0;
-        const hx = (Math.cos(w.box.angle) * (w.box.length / 2 + m)), hz = (-Math.sin(w.box.angle) * (w.box.length / 2 + m));
-        segs.push({ id, ax: w.box.cx - hx, az: w.box.cz - hz, bx: w.box.cx + hx, bz: w.box.cz + hz, top: w.box.top + (m ? 0.3 : 0) });
-      }
-    }
-    // Walls hiding a token that matters (selected, the viewer's own, the active combatant).
-    const pts = [];
-    for (const [id, t] of this.tokens) {
-      if (!t.group.visible) continue;
-      if (!(t.ring.visible || id === this.activeTokenId || this.importantTokens?.has(id))) continue;
-      pts.push({ x: t.group.position.x, y: t.group.position.y + 0.45, z: t.group.position.z });
-    }
-    for (const id of occludingWalls(segs, pts, eye)) want.add(id);
-    // A wall that just changed holds its state for a moment.
-    const next = new Set();
-    for (const [id, w] of this.walls) {
-      const was = prev.has(id), will = want.has(id);
-      const pinned = !!w.data.cutOverride;
-      if (was !== will && !pinned && now - (w.cutChangedAt ?? -Infinity) < 1.5) {
-        if (was) next.add(id);
-        continue;
-      }
-      if (was !== will) w.cutChangedAt = now;
-      if (will) next.add(id);
-    }
-    this._cutSet = next;
+    updateCutSet(this, dt);
   }
 
   /**
@@ -1339,6 +1230,9 @@ export class View3D {
     const r = Math.max(t.width, t.height) * 0.45;
     base.scale.set(r / 0.45, factor, r / 0.45);
     base.userData.tokenId = t.id;
+    base.traverse((o) => {
+      if (o.isMesh) o.castShadow = true;
+    });
     entry.base = base;
     entry.baseTop = base.userData.top * factor;
     entry.baseKey = key;
@@ -1698,6 +1592,7 @@ export class View3D {
       opacity: t.alpha * (t.hidden ? 0.5 : 1),
     }), overhead ? "strict" : false);
     const mesh = new THREE.Mesh(this.planeGeometry, mat);
+    mesh.receiveShadow = !overhead; // floor art takes shadows; roofs neither cast nor take them
     mesh.scale.set(p.width * (p.mirrorX ? -1 : 1), 1, p.depth * (p.mirrorY ? -1 : 1));
     const group = new THREE.Group();
     group.position.set(p.cx, p.y, p.cz);
@@ -1756,6 +1651,9 @@ export class View3D {
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       const fogged = mats.map((m) => this._fogged(m.clone(), "dilate"));
       o.material = Array.isArray(o.material) ? fogged : fogged[0];
+    });
+    model.traverse((o) => {
+      if (o.isMesh) o.castShadow = o.receiveShadow = true;
     });
     group.add(model);
     entry.mesh = model;
@@ -1833,8 +1731,12 @@ export class View3D {
   _applyAmbient() {
     // With a light map, darkness is applied per square (lit squares stay bright).
     const a = this.lightMapOn ? 1 : ambientForDarkness(this.darkness);
-    this.hemi.intensity = 1.6 * a;
-    this.sun.intensity = 1.6 * a;
+    // With shadows on, more of the light comes from the sun (same brightness on open floor), so
+    // the shadows read clearly; without them the old even balance is kept.
+    const sh = this.sun.castShadow;
+    this.hemi.intensity = (sh ? 1.1 : 1.6) * a;
+    this.sun.intensity = (sh ? 2.2 : 1.6) * a;
+    this.sun.shadow.intensity = 0.9 * (1 - 0.4 * Math.min(1, Math.max(0, this.darkness ?? 0))); // softer at night
     this.fogUniforms.f3dUnlit.value = unlitBrightness(this.darkness);
   }
 
@@ -1995,18 +1897,21 @@ export class View3D {
     }
     if (this.textureCache.has(src)) return this.textureCache.get(src);
     if (isLibrarySrc(src)) {
-      // Built-in library texture: drawn in code, with its normal map kept aside.
-      const drawn = drawLibraryTexture(src);
-      const tex = new THREE.CanvasTexture(drawn.color);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-      if (drawn.normal) {
-        const n = new THREE.CanvasTexture(drawn.normal);
-        n.colorSpace = THREE.NoColorSpace;
-        this.libraryNormals.set(src, n);
-      }
-      const lp = Promise.resolve(tex);
+      // Built-in library texture (a picture file or drawn in code), with its normal map kept aside.
+      const lp = loadLibraryTexture(src).then((drawn) => {
+        if (!drawn) throw new Error(`library texture unavailable: ${src}`);
+        const tex = new THREE.CanvasTexture(drawn.color);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+        if (drawn.normal) {
+          const n = new THREE.CanvasTexture(drawn.normal);
+          n.colorSpace = THREE.NoColorSpace;
+          this.libraryNormals.set(src, n);
+        }
+        return tex;
+      });
       this.textureCache.set(src, lp);
+      lp.catch(() => this.textureCache.delete(src));
       return lp;
     }
     const p = /\.(webm|mp4|m4v|ogv)(\?|$)/i.test(src) ? this._loadVideoTexture(src) : new THREE.TextureLoader().loadAsync(src);
@@ -2360,6 +2265,7 @@ export class View3D {
     const dt = Math.min(0.1, rawDt);
     this._last = now;
     this._clock = (this._clock ?? 0) + rawDt; // real elapsed time (dt is capped for animations)
+    this._updateShadows();
     const lowFps = this._fps.sample(rawDt, globalThis.document?.hidden === true);
     if (lowFps !== null) this.options.onLowFps?.(lowFps);
     if (this._rotAnim) {
@@ -2527,6 +2433,40 @@ export class View3D {
     this.scene.background = this._sky ? new THREE.Color(this._sky) : new THREE.Color(base).multiplyScalar(0.08);
   }
 
+  /**
+   * Floor texture (a library "f3d:floor/..." or any image path), tiled over the ground. Only used
+   * when the scene has no background image: a map always wins. Null goes back to the plain ground.
+   */
+  async setFloorTexture(src) {
+    this.options.floorTexture = src || null;
+    if (!this.terrainMaterials || this.bgTexture) return false;
+    const want = this.options.floorTexture;
+    let tex = null;
+    if (want) {
+      const base = await this.loadTexture(want).catch((e) => {
+        console.warn("foundry-3d-view | floor texture failed", want, e);
+        return null;
+      });
+      if (this._disposed || this.options.floorTexture !== want || !this.terrainMaterials) return false;
+      if (base) {
+        const g = this.grid;
+        const rep = floorRepeat(g.sceneWidth, g.sceneHeight, g.size);
+        tex = base.clone();
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(rep.x, rep.y);
+        tex.needsUpdate = true;
+      }
+    }
+    this._floorTexture?.dispose();
+    this._floorTexture = tex;
+    const [top, side] = this.terrainMaterials;
+    top.map = side.map = tex;
+    top.color.set(tex ? 0xffffff : 0x556b2f);
+    side.color.set(tex ? 0x9a9a9a : 0x3b4a20);
+    top.needsUpdate = side.needsUpdate = true;
+    return !!tex;
+  }
+
   /** Foundry scene weather id, or null. Ignored when the weather client setting is off. */
   setWeather(id) {
     this._weatherId = id || null;
@@ -2557,11 +2497,61 @@ export class View3D {
       m.needsUpdate = true;
     }
     this.ambience.setParticleScale(this.quality.particles);
+    this._applyShadows();
     this._fps.reset();
   }
 
-  /** Client toggles: wallShading, lightFlicker, weather3d, dust3d. */
-  setAmbienceOptions({ wallShading, lightFlicker, weather3d, dust3d } = {}) {
+  /** Are shadows drawn right now (the player's toggle and the quality preset both allow them)? */
+  get shadowsOn() {
+    return this.sun.castShadow;
+  }
+
+  /** Turn the sun's shadow map on/off and size it, from the toggle and the quality preset. */
+  _applyShadows() {
+    const size = this.options.shadows3d !== false ? this.quality.shadows : 0;
+    const on = size > 0;
+    if (on && this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    if (!on && this.sun.castShadow) {
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.sun.castShadow = on;
+    this._shadowKey = null;
+    if (this.fogUniforms) this._applyAmbient();
+  }
+
+  /** Keep the shadow map over the scene (or, on a big one, over what the camera looks at). */
+  _updateShadows() {
+    if (!this.sun.castShadow || !this.grid) return;
+    const g = this.grid;
+    const a = canvasToWorld(g, g.sceneX, g.sceneY), b = canvasToWorld(g, g.sceneX + g.sceneWidth, g.sceneY + g.sceneHeight);
+    const w = shadowWindow({ minX: Math.min(a.x, b.x), minZ: Math.min(a.z, b.z), maxX: Math.max(a.x, b.x), maxZ: Math.max(a.z, b.z) },
+      this.controls.target, this.sun.shadow.mapSize.x);
+    const key = `${w.x}|${w.z}|${w.extent}`;
+    if (key === this._shadowKey) return;
+    this._shadowKey = key;
+    const D = 80;
+    this.sun.target.position.set(w.x, 0, w.z);
+    this.sun.position.set(w.x - 0.6 * D, D, w.z + 0.35 * D);
+    this.sun.target.updateMatrixWorld();
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -w.extent;
+    cam.right = cam.top = w.extent;
+    cam.near = 1;
+    cam.far = D * 2.6;
+    cam.updateProjectionMatrix();
+  }
+
+  /** Client toggles: wallShading, lightFlicker, weather3d, dust3d, shadows3d. */
+  setAmbienceOptions({ wallShading, lightFlicker, weather3d, dust3d, shadows3d } = {}) {
+    if (shadows3d !== undefined) {
+      this.options.shadows3d = !!shadows3d;
+      this._applyShadows();
+    }
     if (wallShading !== undefined) {
       this.options.wallShading = !!wallShading;
       this.fogUniforms.f3dAoOn.value = wallShading && this.quality.wallShading ? 1 : 0;

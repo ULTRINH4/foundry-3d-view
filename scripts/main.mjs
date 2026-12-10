@@ -165,7 +165,7 @@ Hooks.once("init", () => {
     default: true,
   });
   // Ambience (per client, for performance)
-  for (const [key, def] of [["wallShading", true], ["lightFlicker", true], ["weather3d", true], ["dust3d", true]]) {
+  for (const [key, def] of [["shadows3d", true], ["wallShading", true], ["lightFlicker", true], ["weather3d", true], ["dust3d", true]]) {
     game.settings.register(MODULE_ID, key, {
       name: `F3D.Settings.${key}.Name`,
       hint: `F3D.Settings.${key}.Hint`,

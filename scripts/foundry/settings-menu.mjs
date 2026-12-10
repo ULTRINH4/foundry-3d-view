@@ -15,7 +15,7 @@ export const SETTINGS_TABS = Object.freeze({
   walls: ["wallMode", "wallTexture", "wallTextureFit", "wallTextureScale", "doorTexture", "doorTextureMode", "windowTexture", "windowOpenings",
     "glassTexture", "invisibleWalls", "wallHeight", "useLevelHeight", "heightStep"],
   tokens: ["tokenBase", "tokenBaseColor", "tokenBaseHeight", "worldBases"],
-  ambience: ["foundryLighting", "fog3d", "wallShading", "lightFlicker", "weather3d", "dust3d", "mirrorAnimations"],
+  ambience: ["foundryLighting", "fog3d", "shadows3d", "wallShading", "lightFlicker", "weather3d", "dust3d", "mirrorAnimations"],
   movement: ["limitMovement", "moveRange", "attackRange"],
   performance: ["quality", "fpsHint"],
 });

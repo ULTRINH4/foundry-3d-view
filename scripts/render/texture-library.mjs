@@ -3,7 +3,7 @@
  * a colour canvas and, for relief under the 3D lights, a height canvas turned into a normal map.
  * Deterministic: the same id always draws the same picture.
  */
-import { libraryEntry, LIBRARY_PREFIX } from "../core/library.mjs";
+import { libraryEntry, LIBRARY_PREFIX, libraryFile } from "../core/library.mjs";
 
 /* ------------------------------------------------------------------------------------------ */
 /* helpers                                                                                     */
@@ -650,20 +650,221 @@ const GLASS = {
   },
 };
 
-const DRAW = { ...WALLS, ...DOORS, ...GLASS };
-const SIZE = { "wall/stone-blocks": [512, 512], "wall/dungeon-stone": [512, 512], "wall/timber-frame": [512, 256], "wall/cave-rock": [512, 512], "wall/marble": [512, 512] };
+/* ------------------------------------------------------------------------------------------ */
+/* floors (512x512, drawn here until they get pictures) and the wallpaper wall                   */
+/* ------------------------------------------------------------------------------------------ */
+
+/** Soft ground: a noise field between two colours, with grain. */
+function ground(c, h, r, dark, light, { relief = 90, base = 4, dots = 5000 } = {}) {
+  const n = fbm(512, 512, r, 5, base);
+  paintField(c.canvas, h.canvas, (x, y) => n(x, y),
+    (v) => { const t = Math.min(1, Math.max(0, (v - 0.25) * 2)); return dark.map((d, i) => d + (light[i] - d) * t); },
+    (v) => 128 + (v - 0.5) * relief);
+  grain(c, h, r, 0, 0, 512, 512, dots);
+}
+
+const FLOORS = {
+  "floor/flagstone": (c, h, r) => {
+    masonry(c, h, r, 512, 512, {
+      rows: 4, cols: 3, mortar: 9, mortarColor: "#3b3833", bevel: 5, jitter: 0.18,
+      color: (rr) => { const v = 112 + rr() * 38; return rgb(v + 4, v, v - 8); },
+    });
+    grain(c, h, r, 0, 0, 512, 512, 6000);
+  },
+  "floor/wood-boards": (c, h, r) => {
+    const boards = 8, bw = 512 / boards;
+    for (let i = 0; i < boards; i++) {
+      const v = 96 + r() * 34;
+      c.fillStyle = rgb(v + 42, v + 4, v - 38);
+      c.fillRect(i * bw, 0, bw, 512);
+      h.fillStyle = grey(205);
+      h.fillRect(i * bw, 0, bw, 512);
+      c.strokeStyle = "rgba(60,34,14,0.3)";
+      c.lineWidth = 1;
+      for (let k = 0; k < 6; k++) {
+        const xx = i * bw + 5 + r() * (bw - 10);
+        c.beginPath();
+        c.moveTo(xx, 0);
+        for (let y = 0; y <= 512; y += 32) c.lineTo(xx + Math.sin(y * 0.0491 * 2 + k + i) * 2, y);
+        c.stroke();
+      }
+      // the gap between boards, and one butt joint per board
+      c.fillStyle = "#2b180b";
+      c.fillRect(i * bw, 0, 2, 512);
+      h.fillStyle = grey(40);
+      h.fillRect(i * bw, 0, 3, 512);
+      const jy = 40 + r() * 430;
+      c.fillRect(i * bw, jy, bw, 2);
+      h.fillRect(i * bw, jy, bw, 3);
+    }
+  },
+  "floor/grass": (c, h, r) => {
+    ground(c, h, r, [44, 86, 34], [104, 150, 62], { relief: 60, base: 5, dots: 0 });
+    for (let i = 0; i < 5200; i++) {
+      const x = r() * 512, y = r() * 512, len = 3 + r() * 6, d = r();
+      c.strokeStyle = d > 0.5 ? rgb(130, 176, 78, 0.5) : rgb(28, 62, 24, 0.5);
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + (r() - 0.5) * 3, y - len);
+      c.stroke();
+    }
+  },
+  "floor/dirt": (c, h, r) => {
+    ground(c, h, r, [84, 60, 40], [142, 108, 76], { relief: 110, dots: 7000 });
+    for (let i = 0; i < 70; i++) {
+      const x = 8 + r() * 496, y = 8 + r() * 496, s = 2 + r() * 4, v = 96 + r() * 50;
+      c.fillStyle = rgb(v, v - 8, v - 18);
+      c.beginPath();
+      c.ellipse(x, y, s, s * 0.75, r() * 3, 0, Math.PI * 2);
+      c.fill();
+      h.fillStyle = grey(210);
+      h.beginPath();
+      h.arc(x, y, s, 0, Math.PI * 2);
+      h.fill();
+    }
+  },
+  "floor/sand": (c, h, r) => {
+    const n = fbm(512, 512, r, 4, 4);
+    const TAU = Math.PI * 2;
+    // wind ripples: whole waves across the tile, so it repeats cleanly
+    paintField(c.canvas, h.canvas, (x, y) => 0.5 + 0.5 * Math.sin((y / 512) * TAU * 14 + Math.sin((x / 512) * TAU * 2) * 1.6 + n(x, y) * 3),
+      (v, x, y) => { const k = 196 + v * 26 + (n(x, y) - 0.5) * 24; return [k + 14, k - 6, k - 58]; },
+      (v) => 110 + v * 50);
+    grain(c, h, r, 0, 0, 512, 512, 5000);
+  },
+  "floor/snow": (c, h, r) => {
+    ground(c, h, r, [206, 216, 232], [250, 252, 255], { relief: 70, base: 3, dots: 2500 });
+  },
+  "floor/cobblestone": (c, h, r) => {
+    masonry(c, h, r, 512, 512, {
+      rows: 10, cols: 8, mortar: 10, mortarColor: "#2f2c28", bevel: 7, jitter: 0.25,
+      color: (rr) => { const v = 96 + rr() * 54; return rgb(v + 6, v + 2, v - 6); },
+    });
+    grain(c, h, r, 0, 0, 512, 512, 5000);
+  },
+  "floor/tiles": (c, h, r) => {
+    const n = 4, s = 512 / n;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const dark = (i + j) % 2, v = (dark ? 70 : 206) + r() * 14;
+      c.fillStyle = dark ? rgb(v, v + 4, v + 10) : rgb(v + 6, v + 2, v - 8);
+      c.fillRect(i * s, j * s, s, s);
+      bevelBlock(h, i * s + 2, j * s + 2, s - 4, s - 4, 3, 215);
+    }
+    c.fillStyle = "rgba(40,38,36,0.85)";
+    h.fillStyle = grey(60);
+    for (let k = 0; k < n; k++) {
+      c.fillRect(k * s - 2, 0, 4, 512); c.fillRect(0, k * s - 2, 512, 4);
+      h.fillRect(k * s - 2, 0, 4, 512); h.fillRect(0, k * s - 2, 512, 4);
+    }
+    c.fillRect(510, 0, 2, 512); c.fillRect(0, 510, 512, 2);
+    grain(c, h, r, 0, 0, 512, 512, 2500);
+  },
+  "wall/wallpaper": (c, h, r) => {
+    c.fillStyle = "#7d8f7a";
+    c.fillRect(0, 0, 256, 256);
+    h.fillStyle = grey(150);
+    h.fillRect(0, 0, 256, 256);
+    // stripes and a small repeating diamond motif
+    for (let i = 0; i < 8; i++) {
+      c.fillStyle = i % 2 ? "rgba(255,255,240,0.10)" : "rgba(30,50,30,0.10)";
+      c.fillRect(i * 32, 0, 32, 256);
+    }
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+      const x = i * 64 + 32 + (j % 2 ? 32 : 0), y = j * 64 + 32;
+      for (const ox of [0, -256]) {
+        c.fillStyle = "rgba(232,222,186,0.75)";
+        c.beginPath();
+        c.moveTo(x + ox, y - 14); c.lineTo(x + ox + 9, y); c.lineTo(x + ox, y + 14); c.lineTo(x + ox - 9, y);
+        c.closePath();
+        c.fill();
+        c.fillStyle = "rgba(120,60,50,0.8)";
+        c.beginPath();
+        c.arc(x + ox, y, 3, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    grain(c, h, r, 0, 0, 256, 256, 900);
+  },
+};
+
+const DRAW = { ...WALLS, ...DOORS, ...GLASS, ...FLOORS };
+const SIZE = { "wall/stone-blocks": [512, 512], "wall/dungeon-stone": [512, 512], "wall/timber-frame": [512, 256], "wall/cave-rock": [512, 512], "wall/marble": [512, 512],
+  ...Object.fromEntries(["flagstone", "wood-boards", "grass", "dirt", "sand", "snow", "cobblestone", "tiles"].map((n) => [`floor/${n}`, [512, 512]])) };
 
 const cache = new Map();
+const images = new Map(); // id -> picture-based result (takes over from the code-drawn one once loaded)
+const loading = new Map();
+const TEXTURE_BASE = new URL("../../assets/textures/", import.meta.url).href;
+
+/** URL of a library entry's picture file. */
+export function libraryImageUrl(src) {
+  const e = libraryEntry(src);
+  return e?.img ? TEXTURE_BASE + libraryFile(e.id) : null;
+}
+
+/** Relief from a picture: its brightness, slightly blurred, read as height. */
+function heightFromImage(color) {
+  const w = color.width, h = color.height;
+  const small = canvas(Math.max(1, w >> 1), Math.max(1, h >> 1));
+  small.getContext("2d").drawImage(color, 0, 0, small.width, small.height); // half size = a cheap blur
+  const out = canvas(w, h);
+  const oc = out.getContext("2d", { willReadFrequently: true });
+  oc.drawImage(small, 0, 0, w, h);
+  const img = oc.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    d[i] = d[i + 1] = d[i + 2] = l;
+  }
+  oc.putImageData(img, 0, 0);
+  return out;
+}
 
 /**
- * Draw a library texture.
+ * Load a library texture: its picture when it has one (falling back to the code-drawn version if
+ * the file fails), otherwise the code-drawn one.
+ * @returns {Promise<{color: HTMLCanvasElement, normal: HTMLCanvasElement|null, alpha: boolean}|null>}
+ */
+export function loadLibraryTexture(src) {
+  const e = libraryEntry(src);
+  if (!e) return Promise.resolve(null);
+  if (!e.img) return Promise.resolve(drawLibraryTexture(src));
+  if (images.has(e.id)) return Promise.resolve(images.get(e.id));
+  if (loading.has(e.id)) return loading.get(e.id);
+  const p = new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const color = canvas(img.naturalWidth, img.naturalHeight);
+      color.getContext("2d").drawImage(img, 0, 0);
+      const out = { color, normal: normalFromHeight(heightFromImage(color), e.kind === "floor" ? 1.6 : 2.4), alpha: false };
+      images.set(e.id, out);
+      loading.delete(e.id);
+      resolve(out);
+    };
+    img.onerror = () => {
+      loading.delete(e.id);
+      console.warn("foundry-3d-view | library picture failed to load", e.id);
+      resolve(DRAW[e.id] ? drawLibraryTexture(src) : null);
+    };
+    img.src = TEXTURE_BASE + libraryFile(e.id);
+  });
+  loading.set(e.id, p);
+  return p;
+}
+
+/**
+ * A library texture, right now: its picture if already loaded (loadLibraryTexture), else the
+ * code-drawn version; null for a picture-only texture that has not loaded yet.
  * @param {string} src  "f3d:<kind>/<name>"
  * @returns {{color: HTMLCanvasElement, normal: HTMLCanvasElement|null, alpha: boolean}|null}
  */
 export function drawLibraryTexture(src) {
   const e = libraryEntry(src);
   if (!e) return null;
+  if (images.has(e.id)) return images.get(e.id);
   if (cache.has(e.id)) return cache.get(e.id);
+  if (!DRAW[e.id]) return null;
   const [w, h] = SIZE[e.id] ?? (e.kind === "door" ? [256, 512] : [256, 256]);
   const color = canvas(w, h), height = canvas(w, h);
   const c = color.getContext("2d"), hc = height.getContext("2d", { willReadFrequently: true });
@@ -681,6 +882,8 @@ const thumbs = new Map();
 /** Small preview (data URL) for the library picker. */
 export function libraryThumbnail(src, size = 96) {
   if (thumbs.has(src)) return thumbs.get(src);
+  const file = libraryImageUrl(src);
+  if (file) return file; // the picture itself (the picker shows it small)
   const t = drawLibraryTexture(src);
   if (!t) return "";
   const ratio = t.color.width / t.color.height;

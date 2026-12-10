@@ -7,9 +7,9 @@
 export const QUALITY_LEVELS = Object.freeze(["low", "medium", "high"]);
 
 export const QUALITY = Object.freeze({
-  low: Object.freeze({ pixelRatio: 1, normalMaps: false, particles: 0.35, flicker: false, wallShading: false }),
-  medium: Object.freeze({ pixelRatio: 1.25, normalMaps: true, particles: 0.6, flicker: true, wallShading: true }),
-  high: Object.freeze({ pixelRatio: 2, normalMaps: true, particles: 1, flicker: true, wallShading: true }),
+  low: Object.freeze({ pixelRatio: 1, normalMaps: false, particles: 0.35, flicker: false, wallShading: false, shadows: 0 }),
+  medium: Object.freeze({ pixelRatio: 1.25, normalMaps: true, particles: 0.6, flicker: true, wallShading: true, shadows: 1024 }),
+  high: Object.freeze({ pixelRatio: 2, normalMaps: true, particles: 1, flicker: true, wallShading: true, shadows: 2048 }),
 });
 
 export function normalizeQuality(q) {
@@ -24,6 +24,23 @@ export function qualityPreset(q) {
 export function effectivePixelRatio(q, devicePixelRatio = 1) {
   const d = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
   return Math.min(d, qualityPreset(q).pixelRatio);
+}
+
+/** Half-width (in squares) of the area the shadow map covers; small scenes are covered whole. */
+export const SHADOW_REACH = 32;
+
+/**
+ * Where the shadow map looks: the whole scene when it fits, else a window around the camera
+ * target, snapped to whole shadow texels so shadows do not shimmer while panning.
+ * @param {{minX:number,minZ:number,maxX:number,maxZ:number}} scene  scene bounds in world units
+ * @param {{x:number,z:number}} target  camera target
+ */
+export function shadowWindow(scene, target, mapSize, reach = SHADOW_REACH) {
+  const cx = (scene.minX + scene.maxX) / 2, cz = (scene.minZ + scene.maxZ) / 2;
+  const half = Math.hypot(scene.maxX - scene.minX, scene.maxZ - scene.minZ) / 2 + 2;
+  if (half <= reach) return { x: cx, z: cz, extent: half };
+  const texel = (2 * reach) / Math.max(1, mapSize);
+  return { x: Math.round(target.x / texel) * texel, z: Math.round(target.z / texel) * texel, extent: reach };
 }
 
 /** The next preset down, or null when already at the lowest. */

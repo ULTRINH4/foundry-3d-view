@@ -183,3 +183,59 @@ function segmentParam(px, pz, qx, qz, ax, az, bx, bz) {
   const u = ((ax - px) * rz - (az - pz) * rx) / den;
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
 }
+
+/**
+ * Rooms that count for the cutaway. A block of solid rock enclosed by walls has no door and
+ * nobody in it, so it is treated as outdoors (its walls behave like back walls). Rooms with a door
+ * on their edge or a token inside are real. With no such room at all, every enclosed area counts.
+ * @param {Int32Array} raw       roomMap() result
+ * @param {object} grid
+ * @param {number[][]} doors     door segments [ax, ay, bx, by] (canvas px)
+ * @param {{x:number,y:number}[]} points  token positions (canvas px)
+ * @returns {Int32Array} raw itself, or a copy with the other rooms set to 0 (outdoors)
+ */
+export function realRooms(raw, grid, doors = [], points = []) {
+  const g = grid;
+  const real = new Set();
+  const at = (x, y) => {
+    const col = Math.floor((x - g.sceneX) / g.size), row = Math.floor((y - g.sceneY) / g.size);
+    return col >= 0 && row >= 0 && col < g.cols && row < g.rows ? raw[row * g.cols + col] : 0;
+  };
+  for (const [ax, ay, bx, by] of doors) {
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const nx = (-(by - ay) / len) * g.size * 0.5, ny = ((bx - ax) / len) * g.size * 0.5;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    for (const side of [1, -1]) {
+      const r = at(mx + side * nx, my + side * ny);
+      if (r > 0) real.add(r);
+    }
+  }
+  for (const p of points) {
+    const r = at(p.x, p.y);
+    if (r > 0) real.add(r);
+  }
+  return real.size ? Int32Array.from(raw, (v) => (real.has(v) ? v : 0)) : raw;
+}
+
+/**
+ * A wall that just changed holds its state for a moment, so walls don't flap.
+ * @param {Set<string>} prev   walls cut now
+ * @param {Set<string>} want   walls that should be cut
+ * @param {Iterable<{id:string, pinned:boolean, changedAt:number}>} walls
+ * @param {number} now         seconds
+ * @param {number} [hold]      seconds a wall keeps its state after changing
+ * @returns {{next:Set<string>, changed:string[]}} the new cut set and the walls that changed now
+ */
+export function holdCuts(prev, want, walls, now, hold = 1.5) {
+  const next = new Set(), changed = [];
+  for (const w of walls) {
+    const was = prev.has(w.id), will = want.has(w.id);
+    if (was !== will && !w.pinned && now - (w.changedAt ?? -Infinity) < hold) {
+      if (was) next.add(w.id);
+      continue;
+    }
+    if (was !== will) changed.push(w.id);
+    if (will) next.add(w.id);
+  }
+  return { next, changed };
+}

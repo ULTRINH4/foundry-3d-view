@@ -16,12 +16,12 @@
   <div id="out"></div>
   <script type="module">
     import { LIBRARY } from "../scripts/core/library.mjs";
-    import { drawLibraryTexture, libraryThumbnail } from "../scripts/render/texture-library.mjs";
+    import { loadLibraryTexture, libraryThumbnail } from "../scripts/render/texture-library.mjs";
     const out = document.getElementById("out");
-    for (const kind of ["wall", "door", "window", "glass"]) {
+    for (const kind of ["wall", "floor", "door", "window", "glass"]) {
       out.insertAdjacentHTML("beforeend", `<h2>${kind}</h2><div class="grid" id="g-${kind}"></div>`);
       for (const e of LIBRARY.filter((x) => x.kind === kind)) {
-        const t = drawLibraryTexture("f3d:" + e.id);
+        const t = await loadLibraryTexture("f3d:" + e.id);
         const normal = t.normal ? `<img class="n" src="${t.normal.toDataURL()}">` : "";
         document.getElementById(`g-${kind}`).insertAdjacentHTML("beforeend",
           `<figure><img src="${libraryThumbnail("f3d:" + e.id, 160)}">${normal}<figcaption>${e.id}</figcaption></figure>`);

@@ -31,13 +31,13 @@ function setField(el, value) {
 
 /**
  * Open the picker. Resolves with the chosen "f3d:..." path, or null.
- * @param {"wall"|"door"|"window"|"glass"} kind
+ * @param {"wall"|"door"|"window"|"glass"|"floor"} kind
  */
 export function pickLibraryTexture(kind) {
   return new Promise((resolve) => {
     const items = libraryOf(kind).map((e) => `
       <button type="button" class="f3d-lib-item" data-src="f3d:${e.id}">
-        <img src="${libraryThumbnail(`f3d:${e.id}`)}" alt="">
+        <img src="${libraryThumbnail(`f3d:${e.id}`)}" alt="" loading="lazy">
         <span>${t(`F3D.Library.${e.name}`)}</span>
       </button>`).join("");
     const content = `<div class="f3d-lib-grid">${items}</div>`;

@@ -53,7 +53,13 @@ const loadMs = performance.now() - t0;
 // Frame cost (render loop stepped by hand).
 view.renderer.info.autoReset = true;
 view._loop(view._last + 16);
+const callsWithShadows = view.renderer.info.render.calls;
+// Draw calls of the scene itself (the shadow pass draws every caster a second time).
+view.setAmbienceOptions({ shadows3d: false });
+view._loop(view._last + 16);
 const calls = view.renderer.info.render.calls;
+view.setAmbienceOptions({ shadows3d: true });
+view._loop(view._last + 16);
 const f0 = performance.now();
 for (let i = 0; i < 20; i++) view._loop(view._last + 16);
 const frameMs = (performance.now() - f0) / 20;
@@ -78,6 +84,7 @@ const r = {
   cells: N * N,
   loadMs: Math.round(loadMs),
   drawCalls: calls,
+  drawCallsWithShadows: callsWithShadows,
   frameMsSwiftShader: Math.round(frameMs * 10) / 10,
   fogUpdateMs: Math.round(fogMs),
   heightEditMs: Math.round(rebuildMs),
@@ -86,6 +93,7 @@ const r = {
   loadsUnder15s: loadMs < 15000,
   // Plain walls are one instanced draw; doors (800 here) and tokens stay separate meshes.
   wallsBatched: calls < model.walls.length / 2,
+  shadowPassBounded: callsWithShadows < calls * 1.6,
   fogUnder2s: fogMs < 2000,
   heightEditUnder2s: rebuildMs < 2000,
 };

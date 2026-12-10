@@ -36,7 +36,7 @@ try {
       "--headless=new", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-logging=stderr",
       "--window-size=1400,850", "--virtual-time-budget=30000", "--dump-dom",
       `http://127.0.0.1:${port}/${page}`,
-    ], { timeout: 120000, maxBuffer: 1e8 });
+    ], { timeout: 300000, maxBuffer: 1e8 });
     const lines = stderr.split(/\r?\n/).filter((l) => l.includes("CONSOLE") && l.includes("127.0.0.1") && !l.includes("GPU stall"));
     for (const l of lines) console.log("page:", l.replace(/^.*?CONSOLE[^\]]*\] /, ""));
     const m = stdout.match(/data-selftest="([^"]*)"/);

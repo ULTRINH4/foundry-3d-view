@@ -241,6 +241,7 @@ export class Tactics3DController {
     const style = wallStyle();
     for (const k of STYLE_OPTION_KEYS) if (style[k] !== undefined) view.options[k] = style[k];
     view.setSky(style.sky);
+    view.options.floorTexture = style.floorTexture ? resolveSrc(style.floorTexture) : null;
     await view.load(model);
     if (this.view !== view) return; // closed (or reopened) while loading
     view.setDust(style.dust);
@@ -272,6 +273,7 @@ export class Tactics3DController {
     const style = wallStyle();
     this.view.setWallStyle(style);
     this.view.setSky(style.sky);
+    this.view.setFloorTexture(style.floorTexture ? resolveSrc(style.floorTexture) : null);
     this.view.setDust(style.dust);
   }
 
@@ -376,6 +378,17 @@ export class Tactics3DController {
         if (p.checkCollision(dest, { type: "move", mode: "any" })) return ui.notifications.warn(t("F3D.Notify.Blocked"));
       } catch (e) {
         console.warn("foundry-3d-view | collision check failed", e);
+      }
+    }
+    // The GM may move a token anywhere. A plain position update is stopped at the first wall (the
+    // token would rest against it, off the grid), so ask for a move that ignores walls and cost.
+    if (game.user.isGM && typeof doc.move === "function") {
+      try {
+        await doc.move([{ x, y }], { constrainOptions: { ignoreWalls: true, ignoreCost: true } });
+        await this._spendMovement(doc, cost);
+        return;
+      } catch (e) {
+        console.warn("foundry-3d-view | free move failed, updating the position directly", e);
       }
     }
     await doc.update({ x, y });
@@ -1139,6 +1152,7 @@ export function ambienceSettings() {
     lightFlicker: game.settings.get(MODULE_ID, "lightFlicker"),
     weather3d: game.settings.get(MODULE_ID, "weather3d"),
     dust3d: game.settings.get(MODULE_ID, "dust3d"),
+    shadows3d: game.settings.get(MODULE_ID, "shadows3d"),
   };
 }
 

@@ -879,6 +879,86 @@ async function runSelfTest() {
     for (let i = 0; i < 3 && hud.state.cutMode !== "up"; i++) hud.button("cutaway").click();
   }
 
+  // 8p. shadows: on by default, casters and receivers set, off on low quality or by the toggle
+  {
+    frames(2);
+    r.shadowsOn = view.shadowsOn && view.sun.shadow.mapSize.x === 2048 && !!view.sun.shadow.map;
+    r.shadowCasters = [...view.wallBatches.values()].every((b) => b.mesh.castShadow && b.mesh.receiveShadow) && view.terrainMesh.receiveShadow && !view.terrainMesh.castShadow;
+    const cam = view.sun.shadow.camera;
+    r.shadowCoversScene = cam.right > 10 && cam.right <= 32 && Math.abs(view.sun.target.position.x) < 1e6;
+    view.setQuality("low");
+    frames(2);
+    r.shadowsOffOnLow = !view.shadowsOn;
+    view.setQuality("medium");
+    frames(2);
+    r.shadowsMediumSmaller = view.shadowsOn && view.sun.shadow.mapSize.x === 1024;
+    view.setQuality("high");
+    view.setAmbienceOptions({ shadows3d: false });
+    frames(2);
+    r.shadowsToggleOff = !view.shadowsOn;
+    view.setAmbienceOptions({ shadows3d: true });
+    frames(2);
+    r.shadowsBackOn = view.shadowsOn && view.sun.shadow.mapSize.x === 2048;
+  }
+
+  // 8o. drag ruler: press on your token and drag -> range, path and distance; drop -> it walks
+  {
+    const cvs = view.renderer.domElement;
+    const fire = (type, pt, buttons) => cvs.dispatchEvent(new PointerEvent(type, { clientX: pt.x, clientY: pt.y, button: 0, buttons, bubbles: true, pointerId: 1 }));
+    const tk = () => model.tokens.find((x) => x.id === "hero");
+    const cellOf = () => ({ col: Math.round((tk().x - model.grid.sceneX) / model.grid.size), row: Math.round((tk().y - model.grid.sceneY) / model.grid.size) });
+    interaction.setMoveMode(null);
+    await frames(40);
+    const start = cellOf();
+    const from = screenOf(view.tokens.get("hero").group.position.clone().add(new THREE.Vector3(0, 0.1, 0)));
+    const target = { col: start.col + 1, row: start.row };
+    const to = cellScreen(target.col, target.row);
+    fire("pointerdown", from, 1);
+    r.dragHoldsCamera = view.controls.enabled === false;
+    fire("pointermove", { x: from.x + 2, y: from.y }, 1);
+    r.dragNeedsDistance = !interaction.moveMode;
+    fire("pointermove", to, 1);
+    r.dragShowsRangeAndRuler = interaction.moveMode === "hero" && !!view.moveMesh?.visible && !!document.querySelector(".f3d-ruler-label");
+    // cancelled (Esc leaves move mode): letting go does not move the token
+    interaction.setMoveMode(null);
+    fire("pointermove", to, 1);
+    fire("pointerup", to, 0);
+    r.dragCancelledStays = cellOf().col === start.col && cellOf().row === start.row && view.controls.enabled === true;
+    // drag and drop on a blue square: it walks there
+    fire("pointerdown", from, 1);
+    fire("pointermove", to, 1);
+    fire("pointerup", to, 0);
+    r.dragDropMovesToken = cellOf().col === target.col && cellOf().row === target.row && !interaction.moveMode && view.controls.enabled === true;
+    await frames(40);
+  }
+
+  // 8n. picture textures (files) with relief made from the picture; floor texture for mapless scenes
+  {
+    const { loadLibraryTexture, drawLibraryTexture, libraryThumbnail } = await import("../scripts/render/texture-library.mjs");
+    const pic = await loadLibraryTexture("f3d:wall/sandstone");
+    r.pictureTextureLoads = !!pic && pic.color.width === 512 && !!pic.normal && pic.normal.width === 512;
+    r.pictureReplacesDrawn = drawLibraryTexture("f3d:wall/sandstone") === pic && (await loadLibraryTexture("f3d:wall/red-brick")) === drawLibraryTexture("f3d:wall/red-brick");
+    r.pictureThumbnailIsFile = libraryThumbnail("f3d:wall/sandstone").endsWith("/assets/textures/wall-sandstone.webp") && libraryThumbnail("f3d:floor/grass").startsWith("data:image");
+    r.glassStillDrawn = !!drawLibraryTexture("f3d:glass/stained")?.alpha;
+    // a map always wins over the floor texture
+    r.floorIgnoredWithMap = (await view.setFloorTexture("f3d:floor/flagstone")) === false && view.terrainMaterials[0].map === view.bgTexture;
+    const bg = view.bgTexture;
+    view.bgTexture = null; // as in a scene without a background image
+    r.floorTextureTiled = (await view.setFloorTexture("f3d:floor/flagstone")) === true && view.terrainMaterials[0].map.repeat.x > 1
+      && view.terrainMaterials[0].map.wrapS === view.terrainMaterials[0].map.wrapT;
+    frames(2);
+    r.floorTextureCleared = (await view.setFloorTexture(null)) === false && view.terrainMaterials[0].map === null;
+    view.bgTexture = bg;
+    view.options.floorTexture = null;
+    for (const m of view.terrainMaterials) {
+      m.map = bg;
+      m.needsUpdate = true;
+    }
+    view.terrainMaterials[0].color.set(0xffffff);
+    view.terrainMaterials[1].color.set(0x9a9a9a);
+    frames(1);
+  }
+
   // 8m. quality presets: pixel ratio, relief maps, particles, shading; back to high unchanged
   {
     const pr0 = view.renderer.getPixelRatio();
