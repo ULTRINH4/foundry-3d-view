@@ -930,6 +930,30 @@ async function runSelfTest() {
     refreshVisibility();
   }
 
+  // 8q. at rest: the view says when nothing is loading or moving any more (tests wait for it)
+  {
+    frames(60);
+    r.settledAtRest = view.settled === true && view.frame > 60;
+    view.rotateBy(90);
+    r.busyWhileCameraTurns = view.settled === false;
+    frames(60);
+    r.settledAfterTurn = view.settled === true;
+    view.rotateBy(-90, { animate: false });
+    const heroTok = model.tokens.find((t) => t.id === "hero");
+    view.moveToken("hero", { x: heroTok.x + model.grid.size, y: heroTok.y });
+    r.busyWhileTokenMoves = view.settled === false;
+    frames(60);
+    r.settledAfterMove = view.settled === true;
+    view.moveToken("hero", { x: heroTok.x, y: heroTok.y }, { snap: true });
+    frames(2);
+    view.textureCache.delete("f3d:wall/ice"); // as if it had never been asked for
+    const loading = view.loadTexture("f3d:wall/ice");
+    r.busyWhileTextureLoads = view.settled === false;
+    await loading;
+    await Promise.resolve();
+    r.settledAfterTextureLoad = view.settled === true;
+  }
+
   // 8o. drag ruler: press on your token and drag -> range, path and distance; drop -> it walks
   {
     const cvs = view.renderer.domElement;
@@ -969,6 +993,11 @@ async function runSelfTest() {
     r.pictureReplacesDrawn = drawLibraryTexture("f3d:wall/sandstone") === pic && (await loadLibraryTexture("f3d:wall/red-brick")) === drawLibraryTexture("f3d:wall/red-brick");
     r.pictureThumbnailIsFile = libraryThumbnail("f3d:wall/sandstone").endsWith("/assets/textures/wall-sandstone.webp") && libraryThumbnail("f3d:floor/tiles").startsWith("data:image");
     r.glassStillDrawn = !!drawLibraryTexture("f3d:glass/stained")?.alpha;
+    // doors: one portrait picture per leaf; the iron gate stays drawn in code (it is see-through)
+    const doorPic = await loadLibraryTexture("f3d:door/wood");
+    r.doorPictureLoads = !!doorPic && doorPic.color.width === 256 && doorPic.color.height === 512 && !!doorPic.normal;
+    r.ironGateStillDrawn = !!drawLibraryTexture("f3d:door/iron-gate")?.alpha && libraryThumbnail("f3d:door/barn").endsWith("/assets/textures/door-barn.webp")
+      && libraryThumbnail("f3d:door/iron-gate").startsWith("data:image");
     // a map always wins over the floor texture
     r.floorIgnoredWithMap = (await view.setFloorTexture("f3d:floor/flagstone")) === false && view.terrainMaterials[0].map === view.bgTexture;
     const bg = view.bgTexture;

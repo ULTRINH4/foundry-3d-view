@@ -1,7 +1,8 @@
 /**
  * The module's built-in texture library and ambience themes. Pure data + helpers (the pictures are
- * drawn in code by render/texture-library.mjs). A library texture is referenced like a file, as
- * "f3d:<kind>/<name>", so it works anywhere a texture path does (settings, wall/door flags).
+ * files in assets/textures or drawn in code, see render/texture-library.mjs). A library texture is
+ * referenced like a file, as "f3d:<kind>/<name>", so it works anywhere a texture path does
+ * (settings, wall/door flags).
  */
 
 export const LIBRARY_PREFIX = "f3d:";
@@ -41,13 +42,13 @@ export const LIBRARY = [
   { id: "wall/obsidian", kind: "wall", name: "Obsidian", img: true, size: 2 },
   { id: "wall/wallpaper", kind: "wall", name: "Wallpaper", img: true, size: 1.5 },
   // Doors
-  { id: "door/wood", kind: "door", name: "WoodDoor" },
-  { id: "door/reinforced", kind: "door", name: "ReinforcedDoor" },
-  { id: "door/double-ornate", kind: "door", name: "OrnateDoor" },
+  { id: "door/wood", kind: "door", name: "WoodDoor", img: true },
+  { id: "door/reinforced", kind: "door", name: "ReinforcedDoor", img: true },
+  { id: "door/double-ornate", kind: "door", name: "OrnateDoor", img: true },
   { id: "door/iron-gate", kind: "door", name: "IronGate", alpha: true },
-  { id: "door/stone-slab", kind: "door", name: "StoneDoor" },
-  { id: "door/scifi", kind: "door", name: "SciFiDoor" },
-  { id: "door/barn", kind: "door", name: "BarnDoor" },
+  { id: "door/stone-slab", kind: "door", name: "StoneDoor", img: true },
+  { id: "door/scifi", kind: "door", name: "SciFiDoor", img: true },
+  { id: "door/barn", kind: "door", name: "BarnDoor", img: true },
   // Window frames (the solid parts around the pane)
   { id: "window/wood-frame", kind: "window", name: "WoodFrame", img: true },
   { id: "window/stone-frame", kind: "window", name: "StoneFrame", img: true },

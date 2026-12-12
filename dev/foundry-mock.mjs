@@ -195,7 +195,7 @@ export async function bootMockFoundry({ art }) {
   globalThis.game = {
     user: { id: "user", isGM: IS_GM },
     paused: false,
-    i18n: { localize: (k) => lang[k] ?? k },
+    i18n: { localize: (k) => lang[k] ?? k, format: (k, data = {}) => (lang[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => data[n] ?? m) },
     settings: {
       register: (mod, key, cfg) => settings.set(`${mod}.${key}`, { cfg, value: cfg.default }),
       get: (mod, key) => {

@@ -13,7 +13,7 @@ describe("texture library", () => {
   });
   it("every picture texture has its file, and nothing else is in the folder", () => {
     const withPicture = LIBRARY.filter((e) => e.img);
-    expect(withPicture.length).toBe(33);
+    expect(withPicture.length).toBe(39);
     for (const e of withPicture) expect(existsSync(new URL(`../assets/textures/${libraryFile(e.id)}`, import.meta.url)), e.id).toBe(true);
     expect(readdirSync(new URL("../assets/textures/", import.meta.url)).sort()).toEqual(withPicture.map((e) => libraryFile(e.id)).sort());
     expect(libraryFile("wall/red-brick")).toBe("wall-red-brick.webp");

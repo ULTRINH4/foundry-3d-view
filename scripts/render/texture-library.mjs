@@ -1,7 +1,7 @@
 /**
- * The built-in texture library, drawn in code (original art, no image files). Every texture has
- * a colour canvas and, for relief under the 3D lights, a height canvas turned into a normal map.
- * Deterministic: the same id always draws the same picture.
+ * The built-in texture library: the code-drawn textures (original art, deterministic: the same id
+ * always draws the same picture) and the loader for the ones that are picture files. Every texture
+ * has a colour canvas and, for relief under the 3D lights, a normal map.
  */
 import { libraryEntry, LIBRARY_PREFIX, libraryFile } from "../core/library.mjs";
 

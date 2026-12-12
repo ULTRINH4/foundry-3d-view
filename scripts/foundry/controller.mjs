@@ -552,7 +552,6 @@ export class Tactics3DController {
     }
   }
 
-  /** Names and resource bars over the standees, following each token's Foundry display rules. */
   /** Sustained low frame rate: suggest a lighter quality preset, once per session. */
   _onLowFps(fps) {
     if (this._fpsHinted || !game.settings.get(MODULE_ID, "fpsHint")) return;
@@ -562,6 +561,7 @@ export class Tactics3DController {
     ui.notifications.info(game.i18n.format("F3D.Notify.LowFps", { fps: Math.round(fps), quality: t(`F3D.Settings.Quality.${next}`) }));
   }
 
+  /** Names and resource bars over the standees, following each token's Foundry display rules. */
   _syncLabels() {
     if (!this.view) return;
     const on = game.settings.get(MODULE_ID, "labels3d");

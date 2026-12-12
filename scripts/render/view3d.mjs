@@ -268,8 +268,12 @@ export class View3D {
   /* Scene building                                                                           */
   /* ---------------------------------------------------------------------------------------- */
 
-  /** Full (re)build from a model. */
-  async load(model) {
+  /** Full (re)build from a model. The view is not settled until the whole build is done. */
+  load(model) {
+    return this._loading(this._build(model));
+  }
+
+  async _build(model) {
     this.clear();
     this.model = model;
     this.grid = model.grid.cols !== undefined ? model.grid : makeGrid(model.grid);
@@ -716,7 +720,7 @@ export class View3D {
       });
       this.textureCache.set(src, lp);
       lp.catch(() => this.textureCache.delete(src));
-      return lp;
+      return this._loading(lp);
     }
     const p = /\.(webm|mp4|m4v|ogv)(\?|$)/i.test(src) ? this._loadVideoTexture(src) : new THREE.TextureLoader().loadAsync(src);
     const done = p.then((tex) => {
@@ -726,7 +730,33 @@ export class View3D {
     });
     this.textureCache.set(src, done);
     done.catch(() => this.textureCache.delete(src));
-    return done;
+    return this._loading(done);
+  }
+
+  /** Count something that is still loading, a texture or the whole scene (see `settled`). */
+  _loading(promise) {
+    this._loads = (this._loads ?? 0) + 1;
+    const done = () => {
+      this._loads--;
+    };
+    promise.then(done, done);
+    return promise;
+  }
+
+  /**
+   * True when nothing is loading or still moving: textures are in, the camera has stopped, tokens
+   * stand where they should, doors and walls have finished swinging and sinking. Ambient motion
+   * (weather, flicker, animated sprites) does not count. For tests and screenshots, which should
+   * look at the scene only once it is at rest.
+   */
+  get settled() {
+    if (this._loads > 0 || this._rotAnim || this._pan || this._wallsMoving) return false;
+    for (const [, t] of this.tokens) {
+      if (t.queue?.length || t.hop) return false;
+      const p = t.group.position;
+      if (Math.abs(p.x - t.target.x) > 0.01 || Math.abs(p.z - t.target.z) > 0.01 || Math.abs(p.y - t.target.y) > 0.01) return false;
+    }
+    return true;
   }
 
   _loadVideoTexture(src) {
@@ -1069,6 +1099,7 @@ export class View3D {
     const dt = Math.min(0.1, rawDt);
     this._last = now;
     this._clock = (this._clock ?? 0) + rawDt; // real elapsed time (dt is capped for animations)
+    this.frame = (this.frame ?? 0) + 1; // frames drawn so far
     this._updateShadows();
     const lowFps = this._fps.sample(rawDt, globalThis.document?.hidden === true);
     if (lowFps !== null) this.options.onLowFps?.(lowFps);
@@ -1172,8 +1203,12 @@ export class View3D {
     const cutaway = mode !== CUT_MODES.UP;
     if (mode === CUT_MODES.CUTAWAY) this._updateCutSet(dt);
     let capsDirty = this._capsDirty ?? true;
+    let wallsMoving = false; // a door still swinging or a wall still sinking / rising (see `settled`)
     for (const [id, w] of this.walls) {
-      if (w.door) w.door.pivot.rotation.y += (w.door.target - w.door.pivot.rotation.y) * k;
+      if (w.door) {
+        w.door.pivot.rotation.y += (w.door.target - w.door.pivot.rotation.y) * k;
+        if (Math.abs(w.door.target - w.door.pivot.rotation.y) > 0.01) wallsMoving = true;
+      }
       const low = Math.min(1, this.options.cutawayHeight / (w.height || 1));
       // An open door stays whole in the cutaway: a leaf sticking out of a low wall reads as a door.
       const openDoor = !!w.door && w.data.ds === 1;
@@ -1191,8 +1226,10 @@ export class View3D {
         else if (w.applyCut) w.applyCut(w.cut);
         else w.mesh.scale.y = w.height * w.cut;
         capsDirty = true;
+        wallsMoving = true;
       }
     }
+    this._wallsMoving = wallsMoving;
     if (capsDirty) this._updateWallCaps();
     this._capsDirty = false;
 
