@@ -26,6 +26,12 @@ export function effectivePixelRatio(q, devicePixelRatio = 1) {
   return Math.min(d, qualityPreset(q).pixelRatio);
 }
 
+/**
+ * Where the sun stands, seen from what it lights (the shadow map looks along the opposite way).
+ * Shared by the shadow camera and by the token cards, which turn to face the sun for their shadow.
+ */
+export const SUN_DIR = Object.freeze({ x: -0.6, y: 1, z: 0.35 });
+
 /** Half-width (in squares) of the area the shadow map covers; small scenes are covered whole. */
 export const SHADOW_REACH = 32;
 
