@@ -17,7 +17,7 @@ import { unlitBrightness } from "../core/lighting.mjs";
 import { createBuiltinModel, isCustomModel, loadCustomModel } from "./models.mjs";
 import { FOG } from "../core/vision.mjs";
 import { CUT_MODES, normalizeCutMode, roomMap, wallCutDecision, occludingWalls } from "../core/cutaway.mjs";
-import { floorRepeat, isLibrarySrc, libraryEntry, flickerFactor, tokenBaseFor, TOKEN_BASES, BASE_HEIGHTS, isModelBase } from "../core/library.mjs";
+import { floorRepeat, floorSize, librarySize, isLibrarySrc, libraryEntry, flickerFactor, tokenBaseFor, TOKEN_BASES, BASE_HEIGHTS, isModelBase } from "../core/library.mjs";
 import { buildBase, imageMainColor } from "./token-bases.mjs";
 import { loadLibraryTexture } from "./texture-library.mjs";
 import { Ambience } from "./ambience.mjs";
@@ -65,7 +65,7 @@ const DEFAULTS = {
   portraits: false, // Fire Emblem-style portrait diamond above each standee
   wallTexture: "",
   doorTexture: "",
-  wallTextureScale: 1, // squares covered by one repeat of a wall texture
+  wallTextureScale: 1, // squares covered by one repeat of a wall texture (times a library texture's own size)
   resolveSrc: (src) => src, // maps stored paths (e.g. Foundry data paths) to loadable URLs
   // Players: start with everything fogged and tokens hidden until the first visibility update,
   // so nothing leaks while the scene loads.
@@ -78,6 +78,12 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+/** Where the sun stands, seen from what it lights (the shadow map looks along the opposite way). */
+const SUN_DIR = Object.freeze({ x: -0.6, y: 1, z: 0.35 });
+/** A standee turned to face the sun (upright): what its shadow is drawn from. */
+const _sunFacing = new THREE.Quaternion().setFromAxisAngle(_up, Math.atan2(SUN_DIR.x, SUN_DIR.z));
+const _shadowAt = new THREE.Vector3();
+const _shadowM = new THREE.Matrix4();
 
 const DISPOSITION_COLORS = { "-2": 0x8e44ad, "-1": 0xc0392b, 0: 0xd4ac0d, 1: 0x2e86c1 };
 const FOG_VALUE = { [FOG.UNSEEN]: 0, [FOG.EXPLORED]: 110, [FOG.VISIBLE]: 255 };
@@ -375,6 +381,9 @@ export class View3D {
     this.padMesh?.material?.dispose();
     this.terrainMesh = this.gridLines = this.padMesh = this.hoverLine = this.rulerLine = null;
     this.terrainMaterials?.forEach((m) => m.dispose());
+    this._floorTexture?.dispose();
+    this._floorNormal?.dispose();
+    this._floorTexture = this._floorNormal = null;
   }
 
   _buildTerrain() {
@@ -702,7 +711,7 @@ export class View3D {
           mat.alphaTest = 0.5;
           mat.side = THREE.DoubleSide;
         }
-        const scale = this.options.wallTextureScale || 1;
+        const scale = (this.options.wallTextureScale || 1) * librarySize(door.src);
         this._loadWallTexture(key, mat, door.src, { onImage: (aspect) => uniforms.f3dTexP.value.set(1 / (scale * aspect), 1 / scale, 1, 1) });
       }
     } else if (key === "map") {
@@ -717,11 +726,13 @@ export class View3D {
       }), "dilate", src ? { key: "tex", pars: WALL_UV_PARS, uniforms: this._texUniforms("repeat", this.options.wallTextureScale), vertex: WALL_TEX_VERTEX } : null);
       if (src) this._loadWallTexture(key, mat, src, { onImage: (aspect) => this._setTexP(mat, "repeat", this.options.wallTextureScale, aspect) });
     } else if (tex) {
-      const uniforms = this._texUniforms(tex.fit, tex.scale);
+      // a library texture brings its own size (squares per repeat); the scale setting multiplies it
+      const scale = (tex.scale > 0 ? tex.scale : 1) * librarySize(tex.src);
+      const uniforms = this._texUniforms(tex.fit, scale);
       mat = this._fogged(new THREE.MeshLambertMaterial({ color: 0xffffff }), "dilate",
         { key: "tex", pars: WALL_UV_PARS, uniforms, vertex: WALL_TEX_VERTEX, ao: true });
       mat.userData.texUniforms = uniforms;
-      this._loadWallTexture(key, mat, tex.src, { onImage: (aspect) => this._setTexP(mat, tex.fit, tex.scale, aspect, uniforms) });
+      this._loadWallTexture(key, mat, tex.src, { onImage: (aspect) => this._setTexP(mat, tex.fit, scale, aspect, uniforms) });
     } else {
       return this.materials.wall;
     }
@@ -1316,6 +1327,19 @@ export class View3D {
     );
     card.geometry.translate(0, 0.5, 0); // pivot at the bottom edge
     card.userData.tokenId = t.id;
+    // The card casts the shadow of its picture (three.js cuts it out with the same alpha test).
+    // A card turns with the camera, so its real shadow would thin out and swing around as you
+    // orbit: for the shadow pass only, it stands upright facing the sun, a steady full silhouette.
+    // (A standee that faces where the token looks, or a card lying flat seen from above, is a real
+    // object in the scene and keeps its own shadow.)
+    card.castShadow = true;
+    card.onBeforeShadow = (_renderer, object, _camera, shadowCamera) => {
+      if (this._cardsFlat || this.options.spriteFacing === SPRITE_FACING.STANDEE) return;
+      group.getWorldPosition(_shadowAt);
+      _shadowAt.y += card.position.y;
+      _shadowM.compose(_shadowAt, _sunFacing, card.scale);
+      object.modelViewMatrix.multiplyMatrices(shadowCamera.matrixWorldInverse, _shadowM);
+    };
     pivot.add(card);
     yaw.add(pivot);
     const ring = new THREE.Mesh(this.ringGeometry, this.materials.ring);
@@ -1503,6 +1527,7 @@ export class View3D {
     entry.allowed = !!visible;
     const opacity = ghost ? 0.45 : 1;
     entry.card.material.opacity = opacity;
+    entry.card.castShadow = !ghost; // a hidden token the GM sees as a ghost casts nothing
     this._setBaseOpacity(entry, opacity);
     this._applyTokenVisible(entry);
   }
@@ -2321,6 +2346,7 @@ export class View3D {
     const polar = Math.acos(THREE.MathUtils.clamp(offset.y / (offset.length() || 1), -1, 1));
     const lean = THREE.MathUtils.clamp((0.75 - polar) / 0.5, 0, 1) * (Math.PI / 2);
     const f = lean / (Math.PI / 2);
+    this._cardsFlat = f > 0.5; // seen from above the cards lie down (their shadow is then their own)
 
     // All standees share the camera's yaw (screen-aligned, like sprites in tactics games), so in
     // top-down view they all lie flat with their top toward the top of the screen.
@@ -2441,7 +2467,7 @@ export class View3D {
     this.options.floorTexture = src || null;
     if (!this.terrainMaterials || this.bgTexture) return false;
     const want = this.options.floorTexture;
-    let tex = null;
+    let tex = null, normal = null;
     if (want) {
       const base = await this.loadTexture(want).catch((e) => {
         console.warn("foundry-3d-view | floor texture failed", want, e);
@@ -2450,16 +2476,28 @@ export class View3D {
       if (this._disposed || this.options.floorTexture !== want || !this.terrainMaterials) return false;
       if (base) {
         const g = this.grid;
-        const rep = floorRepeat(g.sceneWidth, g.sceneHeight, g.size);
+        const rep = floorRepeat(g.sceneWidth, g.sceneHeight, g.size, floorSize(want));
         tex = base.clone();
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(rep.x, rep.y);
         tex.needsUpdate = true;
+        // relief of a library floor, tiled like the picture (the ground only: cliffs stay smooth)
+        const n = this.libraryNormals.get(want);
+        if (n) {
+          normal = n.clone();
+          normal.wrapS = normal.wrapT = THREE.RepeatWrapping;
+          normal.repeat.set(rep.x, rep.y);
+          normal.needsUpdate = true;
+        }
       }
     }
     this._floorTexture?.dispose();
     this._floorTexture = tex;
+    this._floorNormal?.dispose();
+    this._floorNormal = normal;
     const [top, side] = this.terrainMaterials;
+    top.userData.f3dNormal = normal;
+    top.normalMap = normal && this.quality.normalMaps ? normal : null;
     top.map = side.map = tex;
     top.color.set(tex ? 0xffffff : 0x556b2f);
     side.color.set(tex ? 0x9a9a9a : 0x3b4a20);
@@ -2490,7 +2528,7 @@ export class View3D {
     this.resize();
     this.fogUniforms.f3dAoOn.value = this.options.wallShading !== false && this.quality.wallShading ? 1 : 0;
     if (!this.quality.flicker) for (const pl of this.lightPool) if (pl.userData.base) pl.intensity = pl.userData.base;
-    for (const m of this.wallMaterials.values()) {
+    for (const m of [...this.wallMaterials.values(), ...(this.terrainMaterials ?? [])]) {
       const want = this.quality.normalMaps ? m.userData.f3dNormal ?? null : null;
       if (!m.userData.f3dNormal || m.normalMap === want) continue;
       m.normalMap = want;
@@ -2536,7 +2574,7 @@ export class View3D {
     this._shadowKey = key;
     const D = 80;
     this.sun.target.position.set(w.x, 0, w.z);
-    this.sun.position.set(w.x - 0.6 * D, D, w.z + 0.35 * D);
+    this.sun.position.set(w.x + SUN_DIR.x * D, SUN_DIR.y * D, w.z + SUN_DIR.z * D);
     this.sun.target.updateMatrixWorld();
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -w.extent;

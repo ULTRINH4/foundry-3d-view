@@ -44,7 +44,7 @@
   "F3D.Settings.DoorTexture.Name": "Door texture",
   "F3D.Settings.DoorTexture.Hint": "Optional image for doors (in any wall look). Empty: the module's wooden door. Doors never use the wall texture.",
   "F3D.Settings.WallTextureScale.Name": "Wall texture size (squares)",
-  "F3D.Settings.WallTextureScale.Hint": "How many grid squares one repeat of the wall/door texture covers.",
+  "F3D.Settings.WallTextureScale.Hint": "How many grid squares one repeat of the wall/door texture covers. Library textures bring their own size (bricks stay brick-sized, a timber frame spans the wall); for them this number multiplies it: 2 doubles it, 0.5 halves it.",
   "F3D.WallConfig.Texture": "3D texture",
   "F3D.WallConfig.TextureHint": "Foundry 3D View: image tiled on this wall (or door) in the 3D view. Empty uses the module setting.",
   "F3D.Settings.WindowTexture.Name": "Window texture",

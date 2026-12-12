@@ -899,6 +899,35 @@ async function runSelfTest() {
     view.setAmbienceOptions({ shadows3d: true });
     frames(2);
     r.shadowsBackOn = view.shadowsOn && view.sun.shadow.mapSize.x === 2048;
+
+    // a token's card casts the shadow of its picture: upright and facing the sun for the shadow
+    // pass, whatever the camera does to the card itself; a ghost (hidden token) casts nothing
+    const card = view.tokens.get("hero").card, shadowCam = view.sun.shadow.camera;
+    view.setCameraMode("tactics");
+    frames(3);
+    shadowCam.updateMatrixWorld();
+    card.modelViewMatrix.identity();
+    card.onBeforeShadow(view.renderer, card, view.camera, shadowCam);
+    const e = shadowCam.matrixWorld.clone().multiply(card.modelViewMatrix).elements; // the card's world matrix in the shadow pass
+    const up = [e[4], e[5], e[6]], normal = [e[8], e[9], e[10]];
+    const sunFlat = Math.hypot(view.sun.position.x - view.sun.target.position.x, view.sun.position.z - view.sun.target.position.z);
+    const toSun = [(view.sun.position.x - view.sun.target.position.x) / sunFlat, (view.sun.position.z - view.sun.target.position.z) / sunFlat];
+    r.cardCastsShadow = card.castShadow === true;
+    r.cardShadowUpright = Math.abs(up[0]) < 1e-6 && Math.abs(up[2]) < 1e-6 && up[1] > 0;
+    r.cardShadowFacesSun = Math.abs(normal[1]) < 1e-6 && normal[0] * toSun[0] + normal[2] * toSun[1] > 0.999;
+    hud.button("topDown").click();
+    frames(3);
+    card.modelViewMatrix.identity();
+    card.onBeforeShadow(view.renderer, card, view.camera, shadowCam);
+    r.cardShadowOwnWhenFlat = card.modelViewMatrix.elements.every((v, i) => v === (i % 5 === 0 ? 1 : 0)); // lying flat: its own shadow
+    hud.button("topDown").click();
+    frames(3);
+    const ghostTok = view.tokens.get("mage");
+    view.setTokenVisibility("mage", true, true);
+    r.ghostCastsNoShadow = ghostTok.card.castShadow === false;
+    view.setTokenVisibility("mage", true, false);
+    r.cardShadowBackAfterGhost = ghostTok.card.castShadow === true;
+    refreshVisibility();
   }
 
   // 8o. drag ruler: press on your token and drag -> range, path and distance; drop -> it walks
@@ -947,7 +976,31 @@ async function runSelfTest() {
     r.floorTextureTiled = (await view.setFloorTexture("f3d:floor/flagstone")) === true && view.terrainMaterials[0].map.repeat.x > 1
       && view.terrainMaterials[0].map.wrapS === view.terrainMaterials[0].map.wrapT;
     frames(2);
-    r.floorTextureCleared = (await view.setFloorTexture(null)) === false && view.terrainMaterials[0].map === null;
+    // the floor has relief too (the ground only, tiled like the picture), and the quality preset switches it
+    const [top, side] = view.terrainMaterials;
+    r.floorRelief = !!top.normalMap && top.normalMap.repeat.x === top.map.repeat.x && !side.normalMap;
+    // each library floor brings its own size: 3 squares a repeat for flagstones, 4 for grass
+    const flagRepeat = top.map.repeat.x;
+    await view.setFloorTexture("f3d:floor/grass");
+    r.floorOwnSize = Math.abs(flagRepeat - view.grid.sceneWidth / view.grid.size / 3) < 1e-6
+      && Math.abs(view.terrainMaterials[0].map.repeat.x - view.grid.sceneWidth / view.grid.size / 4) < 1e-6;
+    view.setQuality("low");
+    r.floorReliefOffOnLow = !top.normalMap;
+    view.setQuality("high");
+    r.floorReliefBackOnHigh = !!top.normalMap;
+    frames(2);
+    r.floorTextureCleared = (await view.setFloorTexture(null)) === false && view.terrainMaterials[0].map === null && !view.terrainMaterials[0].normalMap;
+    // walls: a library texture brings its own size (squares per repeat), times the scale setting
+    view.setWallStyle({ wallMode: "texture", wallTexture: "f3d:wall/timber-frame", wallTextureScale: 1 });
+    frames(1);
+    const tfKey = view.wallMaterialKeyOf("w1");
+    const tfP = () => view.wallMaterials.get(view.wallMaterialKeyOf("w1"))?.userData.texUniforms?.f3dTexP.value;
+    r.wallTextureOwnSize = tfKey === "tex:repeat:1:f3d:wall/timber-frame" && Math.abs(tfP().y - 1 / 1.5) < 1e-6;
+    view.setWallStyle({ wallTextureScale: 2 });
+    frames(1);
+    r.wallTextureScaleMultiplies = Math.abs(tfP().y - 1 / 3) < 1e-6;
+    view.setWallStyle({ wallMode: "map", wallTexture: "gen:brick", wallTextureScale: 1 });
+    frames(1);
     view.bgTexture = bg;
     view.options.floorTexture = null;
     for (const m of view.terrainMaterials) {

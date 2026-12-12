@@ -43,9 +43,13 @@ const shots = [
   ["foundry-mock-gm.png", "foundry-mock.html?open=1"],
   ["foundry-mock-player.png", "foundry-mock.html?open=1&gm=0"],
 ];
+// Headless Edge/Chrome sometimes hangs on a page (SwiftShader draws about a frame a second), so each
+// shot gets a few tries; one that never works is reported at the end instead of stopping the rest.
+const run = promisify(execFile);
+const failed = [];
 try {
   for (const [name, query] of shots) {
-    await promisify(execFile)(browser, [
+    const args = [
       "--headless=new",
       "--use-angle=swiftshader",
       "--enable-unsafe-swiftshader",
@@ -54,9 +58,24 @@ try {
       "--virtual-time-budget=6000",
       `--screenshot=${join(outDir, name)}`,
       `http://127.0.0.1:${port}/dev/${query}`,
-    ], { timeout: 60000 });
-    console.log(`saved dev/screenshots/${name}`);
+    ];
+    let saved = false, why = "";
+    for (let attempt = 1; attempt <= 3 && !saved; attempt++) {
+      try {
+        await run(browser, args, { timeout: 120000 });
+        saved = true;
+      } catch (e) {
+        why = e.killed ? "timed out" : `exit code ${e.code}`;
+        console.log(`  ${name}: try ${attempt} failed (${why})`);
+      }
+    }
+    if (saved) console.log(`saved dev/screenshots/${name}`);
+    else failed.push(`${name} (${why})`);
   }
 } finally {
   server.close();
+}
+if (failed.length) {
+  console.error(`not saved: ${failed.join(", ")}`);
+  process.exitCode = 1;
 }

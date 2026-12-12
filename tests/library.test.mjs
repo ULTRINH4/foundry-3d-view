@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { existsSync, readdirSync } from "node:fs";
-import { libraryFile, floorRepeat, LIBRARY, THEMES, THEME_LIST, libraryOf, libraryEntry, isLibrarySrc, resolveSceneStyle, weatherFor, flickerFactor, tokenBaseFor, isModelBase, parseWorldBases } from "../scripts/core/library.mjs";
+import { libraryFile, floorRepeat, librarySize, floorSize, FLOOR_TILE_SQUARES, LIBRARY, THEMES, THEME_LIST, libraryOf, libraryEntry, isLibrarySrc, resolveSceneStyle, weatherFor, flickerFactor, tokenBaseFor, isModelBase, parseWorldBases } from "../scripts/core/library.mjs";
 
 describe("texture library", () => {
   it("has the agreed set", () => {
@@ -19,6 +19,18 @@ describe("texture library", () => {
     expect(libraryFile("wall/red-brick")).toBe("wall-red-brick.webp");
     // see-through textures stay drawn in code
     expect(LIBRARY.filter((e) => e.alpha && e.img)).toEqual([]);
+  });
+  it("library textures bring their own size; other images use the plain default", () => {
+    // every wall and floor of the library says how many squares one repeat covers
+    for (const e of [...libraryOf("wall"), ...libraryOf("floor")]) expect(e.size, e.id).toBeGreaterThanOrEqual(1);
+    expect(librarySize("f3d:wall/timber-frame")).toBe(1.5); // one repeat spans a default wall (1.5 squares high)
+    expect(librarySize("f3d:wall/stone-blocks")).toBeGreaterThan(librarySize("f3d:wall/red-brick"));
+    expect(librarySize("f3d:door/wood")).toBe(1);
+    expect(librarySize("worlds/x/my-wall.png")).toBe(1);
+    expect(librarySize(null)).toBe(1);
+    expect(floorSize("f3d:floor/tiles")).toBe(4); // 4 checkers across: one checker per square
+    expect(floorSize("worlds/x/my-floor.png")).toBe(FLOOR_TILE_SQUARES);
+    expect(floorRepeat(4000, 2000, 100, floorSize("f3d:floor/tiles"))).toEqual({ x: 10, y: 5 });
   });
   it("floors: tile size and theme defaults", () => {
     expect(floorRepeat(3000, 1500, 100)).toEqual({ x: 10, y: 5 });

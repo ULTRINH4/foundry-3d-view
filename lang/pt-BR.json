@@ -44,7 +44,7 @@
   "F3D.Settings.DoorTexture.Name": "Textura das portas",
   "F3D.Settings.DoorTexture.Hint": "Imagem opcional para as portas (em qualquer aparência de parede). Vazio: a porta de madeira do módulo. Portas nunca usam a textura de parede.",
   "F3D.Settings.WallTextureScale.Name": "Tamanho da textura (quadrados)",
-  "F3D.Settings.WallTextureScale.Hint": "Quantos quadrados da grade uma repetição da textura de parede/porta cobre.",
+  "F3D.Settings.WallTextureScale.Hint": "Quantos quadrados da grade uma repetição da textura de parede/porta cobre. As texturas da biblioteca já trazem o próprio tamanho (tijolo continua do tamanho de tijolo, o enxaimel ocupa a parede); para elas este número multiplica o tamanho: 2 dobra, 0,5 reduz à metade.",
   "F3D.WallConfig.Texture": "Textura 3D",
   "F3D.WallConfig.TextureHint": "Foundry 3D View: imagem repetida nesta parede (ou porta) na visão 3D. Vazio usa a configuração do módulo.",
   "F3D.Settings.WindowTexture.Name": "Textura das janelas",

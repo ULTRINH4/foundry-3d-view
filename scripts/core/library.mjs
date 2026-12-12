@@ -9,36 +9,37 @@ export const LIBRARY_PREFIX = "f3d:";
 /**
  * `img`: the texture is a picture file (assets/textures/<kind>-<name>.webp, AI-generated); the
  * older ones also keep their code-drawn version as a fallback.
- * @typedef {{id:string, kind:"wall"|"door"|"window"|"glass"|"floor", name:string, alpha?:boolean, img?:boolean}} LibraryEntry
+ * `size`: how many grid squares one repeat of the texture covers (see librarySize); 1 when absent.
+ * @typedef {{id:string, kind:"wall"|"door"|"window"|"glass"|"floor", name:string, alpha?:boolean, img?:boolean, size?:number}} LibraryEntry
  */
 
 /** @type {LibraryEntry[]} */
 export const LIBRARY = [
   // Walls
-  { id: "wall/stone-blocks", kind: "wall", name: "StoneBlocks", img: true },
-  { id: "wall/dungeon-stone", kind: "wall", name: "DungeonStone", img: true },
-  { id: "wall/red-brick", kind: "wall", name: "RedBrick", img: true },
-  { id: "wall/mossy-brick", kind: "wall", name: "MossyBrick", img: true },
-  { id: "wall/planks", kind: "wall", name: "Planks", img: true },
-  { id: "wall/log-cabin", kind: "wall", name: "LogCabin", img: true },
-  { id: "wall/plaster", kind: "wall", name: "Plaster", img: true },
-  { id: "wall/timber-frame", kind: "wall", name: "TimberFrame", img: true },
-  { id: "wall/cave-rock", kind: "wall", name: "CaveRock", img: true },
-  { id: "wall/marble", kind: "wall", name: "Marble", img: true },
-  { id: "wall/metal-panels", kind: "wall", name: "MetalPanels", img: true },
-  { id: "wall/hedge", kind: "wall", name: "Hedge", img: true },
-  { id: "wall/burnt-brick", kind: "wall", name: "BurntBrick", img: true },
-  { id: "wall/mossy-stone", kind: "wall", name: "MossyStone", img: true },
-  { id: "wall/dark-wood", kind: "wall", name: "DarkWood", img: true },
-  { id: "wall/rusty-metal", kind: "wall", name: "RustyMetal", img: true },
-  { id: "wall/ice", kind: "wall", name: "Ice", img: true },
-  { id: "wall/sandstone", kind: "wall", name: "Sandstone", img: true },
-  { id: "wall/ship-hull", kind: "wall", name: "ShipHull", img: true },
-  { id: "wall/old-plaster", kind: "wall", name: "OldPlaster", img: true },
-  { id: "wall/fieldstone", kind: "wall", name: "Fieldstone", img: true },
-  { id: "wall/adobe", kind: "wall", name: "Adobe", img: true },
-  { id: "wall/obsidian", kind: "wall", name: "Obsidian", img: true },
-  { id: "wall/wallpaper", kind: "wall", name: "Wallpaper", img: true },
+  { id: "wall/stone-blocks", kind: "wall", name: "StoneBlocks", img: true, size: 2 },
+  { id: "wall/dungeon-stone", kind: "wall", name: "DungeonStone", img: true, size: 2 },
+  { id: "wall/red-brick", kind: "wall", name: "RedBrick", img: true, size: 1.5 },
+  { id: "wall/mossy-brick", kind: "wall", name: "MossyBrick", img: true, size: 1.5 },
+  { id: "wall/planks", kind: "wall", name: "Planks", img: true, size: 1.5 },
+  { id: "wall/log-cabin", kind: "wall", name: "LogCabin", img: true, size: 1.5 },
+  { id: "wall/plaster", kind: "wall", name: "Plaster", img: true, size: 2 },
+  { id: "wall/timber-frame", kind: "wall", name: "TimberFrame", img: true, size: 1.5 },
+  { id: "wall/cave-rock", kind: "wall", name: "CaveRock", img: true, size: 2 },
+  { id: "wall/marble", kind: "wall", name: "Marble", img: true, size: 2 },
+  { id: "wall/metal-panels", kind: "wall", name: "MetalPanels", img: true, size: 2 },
+  { id: "wall/hedge", kind: "wall", name: "Hedge", img: true, size: 1.5 },
+  { id: "wall/burnt-brick", kind: "wall", name: "BurntBrick", img: true, size: 1.5 },
+  { id: "wall/mossy-stone", kind: "wall", name: "MossyStone", img: true, size: 2 },
+  { id: "wall/dark-wood", kind: "wall", name: "DarkWood", img: true, size: 1.5 },
+  { id: "wall/rusty-metal", kind: "wall", name: "RustyMetal", img: true, size: 2 },
+  { id: "wall/ice", kind: "wall", name: "Ice", img: true, size: 2 },
+  { id: "wall/sandstone", kind: "wall", name: "Sandstone", img: true, size: 2 },
+  { id: "wall/ship-hull", kind: "wall", name: "ShipHull", img: true, size: 1.5 },
+  { id: "wall/old-plaster", kind: "wall", name: "OldPlaster", img: true, size: 2.5 },
+  { id: "wall/fieldstone", kind: "wall", name: "Fieldstone", img: true, size: 1.5 },
+  { id: "wall/adobe", kind: "wall", name: "Adobe", img: true, size: 1.5 },
+  { id: "wall/obsidian", kind: "wall", name: "Obsidian", img: true, size: 2 },
+  { id: "wall/wallpaper", kind: "wall", name: "Wallpaper", img: true, size: 1.5 },
   // Doors
   { id: "door/wood", kind: "door", name: "WoodDoor" },
   { id: "door/reinforced", kind: "door", name: "ReinforcedDoor" },
@@ -51,14 +52,14 @@ export const LIBRARY = [
   { id: "window/wood-frame", kind: "window", name: "WoodFrame", img: true },
   { id: "window/stone-frame", kind: "window", name: "StoneFrame", img: true },
   // Floors (used when the scene has no background image)
-  { id: "floor/flagstone", kind: "floor", name: "Flagstone", img: true },
-  { id: "floor/wood-boards", kind: "floor", name: "WoodBoards", img: true },
-  { id: "floor/grass", kind: "floor", name: "Grass", img: true },
-  { id: "floor/dirt", kind: "floor", name: "Dirt", img: true },
-  { id: "floor/sand", kind: "floor", name: "Sand", img: true },
-  { id: "floor/snow", kind: "floor", name: "Snow", img: true },
-  { id: "floor/cobblestone", kind: "floor", name: "Cobblestone", img: true },
-  { id: "floor/tiles", kind: "floor", name: "Tiles" },
+  { id: "floor/flagstone", kind: "floor", name: "Flagstone", img: true, size: 3 },
+  { id: "floor/wood-boards", kind: "floor", name: "WoodBoards", img: true, size: 2 },
+  { id: "floor/grass", kind: "floor", name: "Grass", img: true, size: 4 },
+  { id: "floor/dirt", kind: "floor", name: "Dirt", img: true, size: 4 },
+  { id: "floor/sand", kind: "floor", name: "Sand", img: true, size: 4 },
+  { id: "floor/snow", kind: "floor", name: "Snow", img: true, size: 4 },
+  { id: "floor/cobblestone", kind: "floor", name: "Cobblestone", img: true, size: 2 },
+  { id: "floor/tiles", kind: "floor", name: "Tiles", size: 4 },
   // Glass
   { id: "glass/clear", kind: "glass", name: "ClearGlass", alpha: true },
   { id: "glass/frosted", kind: "glass", name: "FrostedGlass", alpha: true },
@@ -87,8 +88,22 @@ export const lib = (id) => LIBRARY_PREFIX + id;
 /** File name of a library picture ("wall/marble" -> "wall-marble.webp"). */
 export const libraryFile = (id) => `${String(id).replace("/", "-")}.webp`;
 
-/** How many grid squares one floor tile covers. */
+/**
+ * Natural size of a library texture: how many grid squares one repeat of it covers, so bricks stay
+ * brick-sized and a timber frame spans the wall. 1 for anything else (your own image files).
+ */
+export function librarySize(src) {
+  const size = Number(libraryEntry(src)?.size);
+  return size > 0 ? size : 1;
+}
+
+/** How many grid squares one floor tile covers, when the texture does not say (your own images). */
 export const FLOOR_TILE_SQUARES = 3;
+
+/** Squares covered by one repeat of a floor texture. */
+export function floorSize(src) {
+  return libraryEntry(src)?.size > 0 ? librarySize(src) : FLOOR_TILE_SQUARES;
+}
 
 /** Texture repeats for a floor covering a scene of `width` x `height` pixels. */
 export function floorRepeat(width, height, gridSize, squares = FLOOR_TILE_SQUARES) {
