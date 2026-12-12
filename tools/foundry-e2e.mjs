@@ -786,7 +786,7 @@ const picked = await gm.evaluate(() => {
   const el = document.querySelector('[name="flags.foundry-3d-view.texture"]');
   return el?.value ?? el?.querySelector?.("input")?.value ?? null;
 });
-check("texture library: 24 walls (23 with pictures), picking one fills the field", libDialog.items === 24 && libDialog.thumbs === 23 && picked === "f3d:wall/marble", JSON.stringify({ ...libDialog, picked }));
+check("texture library: 24 wall pictures, picking one fills the field", libDialog.items === 24 && libDialog.thumbs === 24 && picked === "f3d:wall/marble", JSON.stringify({ ...libDialog, picked }));
 await gm.evaluate((id) => canvas.scene.walls.get(id).sheet.close(), ids.plainWall);
 await sleep(500);
 
@@ -807,6 +807,11 @@ if (sceneField) {
   const form = gm.locator(".f3d-scene-style").locator("xpath=ancestor::form[1]");
   await form.locator('button[type="submit"]').first().click().catch(() => {});
   await sleep(3000);
+  // the pictures (wall and floor) load on their own time; the relief comes with the picture
+  await gm.waitForFunction((id) => {
+    const v = game.modules.get("foundry-3d-view").api._controller.view;
+    return !!v.wallMaterials.get(v.wallMaterialKeyOf(id))?.normalMap;
+  }, ids.plainWall, { timeout: 30000 }).catch(() => {});
   themed = await gm.evaluate((ids) => {
     const v = game.modules.get("foundry-3d-view").api._controller.view;
     return {

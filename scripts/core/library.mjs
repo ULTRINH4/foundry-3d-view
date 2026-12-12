@@ -38,7 +38,7 @@ export const LIBRARY = [
   { id: "wall/fieldstone", kind: "wall", name: "Fieldstone", img: true },
   { id: "wall/adobe", kind: "wall", name: "Adobe", img: true },
   { id: "wall/obsidian", kind: "wall", name: "Obsidian", img: true },
-  { id: "wall/wallpaper", kind: "wall", name: "Wallpaper" },
+  { id: "wall/wallpaper", kind: "wall", name: "Wallpaper", img: true },
   // Doors
   { id: "door/wood", kind: "door", name: "WoodDoor" },
   { id: "door/reinforced", kind: "door", name: "ReinforcedDoor" },
@@ -49,15 +49,15 @@ export const LIBRARY = [
   { id: "door/barn", kind: "door", name: "BarnDoor" },
   // Window frames (the solid parts around the pane)
   { id: "window/wood-frame", kind: "window", name: "WoodFrame", img: true },
-  { id: "window/stone-frame", kind: "window", name: "StoneFrame" },
+  { id: "window/stone-frame", kind: "window", name: "StoneFrame", img: true },
   // Floors (used when the scene has no background image)
-  { id: "floor/flagstone", kind: "floor", name: "Flagstone" },
-  { id: "floor/wood-boards", kind: "floor", name: "WoodBoards" },
-  { id: "floor/grass", kind: "floor", name: "Grass" },
-  { id: "floor/dirt", kind: "floor", name: "Dirt" },
-  { id: "floor/sand", kind: "floor", name: "Sand" },
-  { id: "floor/snow", kind: "floor", name: "Snow" },
-  { id: "floor/cobblestone", kind: "floor", name: "Cobblestone" },
+  { id: "floor/flagstone", kind: "floor", name: "Flagstone", img: true },
+  { id: "floor/wood-boards", kind: "floor", name: "WoodBoards", img: true },
+  { id: "floor/grass", kind: "floor", name: "Grass", img: true },
+  { id: "floor/dirt", kind: "floor", name: "Dirt", img: true },
+  { id: "floor/sand", kind: "floor", name: "Sand", img: true },
+  { id: "floor/snow", kind: "floor", name: "Snow", img: true },
+  { id: "floor/cobblestone", kind: "floor", name: "Cobblestone", img: true },
   { id: "floor/tiles", kind: "floor", name: "Tiles" },
   // Glass
   { id: "glass/clear", kind: "glass", name: "ClearGlass", alpha: true },

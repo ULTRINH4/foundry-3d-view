@@ -938,7 +938,7 @@ async function runSelfTest() {
     const pic = await loadLibraryTexture("f3d:wall/sandstone");
     r.pictureTextureLoads = !!pic && pic.color.width === 512 && !!pic.normal && pic.normal.width === 512;
     r.pictureReplacesDrawn = drawLibraryTexture("f3d:wall/sandstone") === pic && (await loadLibraryTexture("f3d:wall/red-brick")) === drawLibraryTexture("f3d:wall/red-brick");
-    r.pictureThumbnailIsFile = libraryThumbnail("f3d:wall/sandstone").endsWith("/assets/textures/wall-sandstone.webp") && libraryThumbnail("f3d:floor/grass").startsWith("data:image");
+    r.pictureThumbnailIsFile = libraryThumbnail("f3d:wall/sandstone").endsWith("/assets/textures/wall-sandstone.webp") && libraryThumbnail("f3d:floor/tiles").startsWith("data:image");
     r.glassStillDrawn = !!drawLibraryTexture("f3d:glass/stained")?.alpha;
     // a map always wins over the floor texture
     r.floorIgnoredWithMap = (await view.setFloorTexture("f3d:floor/flagstone")) === false && view.terrainMaterials[0].map === view.bgTexture;
