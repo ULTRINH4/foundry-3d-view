@@ -11,9 +11,14 @@ import { injectTokenHudButton } from "./foundry/base-picker.mjs";
 import { TOKEN_BASES } from "./core/library.mjs";
 import { injectTokenConfig } from "./foundry/token-config.mjs";
 import { injectTileConfig, exportModelsToData } from "./foundry/tile-config.mjs";
+import { createDemoScene } from "./foundry/demo-scene.mjs";
+import { installAutoOpen, openForPlayers } from "./foundry/open-for-players.mjs";
+import { copyDiagnostics } from "./foundry/diagnostics.mjs";
 
 const controller = new Tactics3DController();
 const TOOL = "f3dToggle";
+// A scene marked "Open in 3D for players", and the GM's "Open for players" button.
+installAutoOpen(controller);
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "wallHeight", {
@@ -159,6 +164,15 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "followLevel", {
     name: "F3D.Settings.followLevel.Name",
     hint: "F3D.Settings.followLevel.Hint",
+    scope: "client",
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
+    type: Boolean,
+    default: true,
+  });
+  // "Open for players": each player may refuse it
+  game.settings.register(MODULE_ID, "autoOpen", {
+    name: "F3D.Settings.autoOpen.Name",
+    hint: "F3D.Settings.autoOpen.Hint",
     scope: "client",
     config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: Boolean,
@@ -372,6 +386,12 @@ Hooks.once("ready", () => {
       exportModels: () => exportModelsToData(),
       /** Open the tabbed "Configure 3D View" window. */
       openSettings: () => openSettingsMenu(),
+      /** GM: make (or find) the demo scene, show it and open the 3D view. Resolves with the scene. */
+      createDemoScene: (options) => createDemoScene(options),
+      /** GM: open the 3D view for every player viewing this scene. Returns how many there are. */
+      openForPlayers: () => openForPlayers(),
+      /** Copy the diagnostics for a bug report to the clipboard. Resolves with the text. */
+      copyDiagnostics: () => copyDiagnostics(controller),
       get isOpen() {
         return controller.isOpen;
       },

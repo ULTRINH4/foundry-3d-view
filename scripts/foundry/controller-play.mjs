@@ -105,12 +105,26 @@ export class PlayPart {
     const self = this;
     layer.drawPing = function (position, options = {}) {
       try {
-        self.view?.overlays.ping(position.x, position.y, options.user?.color?.css ?? options.color ?? "#ffcc33");
+        // "arrow" is the marker at the edge of the 2D view for a ping outside it: not a place
+        if (options.style !== "arrow") self.view?.overlays.ping(position.x, position.y, options.user?.color?.css ?? options.color ?? "#ffcc33");
       } catch (e) {
         console.warn("foundry-3d-view | ping failed", e);
       }
       return original.call(this, position, options);
     };
+    // A "pull" ping (the GM holds Shift) brings every 2D view to the spot: the 3D camera goes too.
+    if (typeof layer.handlePing === "function") {
+      const handle = layer.handlePing;
+      layer._f3dHandlePing = handle;
+      layer.handlePing = function (user, position, data = {}) {
+        try {
+          if (data.pull && position && (user?.isGM || user?.isSelf) && canvas.scene?.id === data.scene) self.view?.panToCanvasPoint(position.x, position.y);
+        } catch (e) {
+          console.warn("foundry-3d-view | ping pull failed", e);
+        }
+        return handle.call(this, user, position, data);
+      };
+    }
     this._pingLayer = layer;
   }
 
@@ -120,7 +134,20 @@ export class PlayPart {
       layer.drawPing = layer._f3dDrawPing;
       delete layer._f3dDrawPing;
     }
+    if (layer?._f3dHandlePing) {
+      layer.handlePing = layer._f3dHandlePing;
+      delete layer._f3dHandlePing;
+    }
     this._pingLayer = null;
+  }
+
+  /**
+   * Press and hold on the ground: Foundry's own ping at that canvas point, sent to everyone on
+   * the scene (it reads the keys itself: Shift pulls the views there, Alt makes it an alert).
+   */
+  _ping(point) {
+    if (!canvas?.ping || !point || !game.user.hasPermission?.("PING_CANVAS")) return;
+    Promise.resolve(canvas.ping(point)).catch((e) => console.warn("foundry-3d-view | ping failed", e));
   }
 
   /** Mark the combatant whose turn it is and (optionally) pan the camera to it. */

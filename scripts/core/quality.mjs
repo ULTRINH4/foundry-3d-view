@@ -56,6 +56,33 @@ export function lowerQuality(q) {
 }
 
 /**
+ * Frames a second, measured over about a second at a time. Feed it every frame's real duration;
+ * `value` is the last full measure, or null before the first one. Long frames (the tab in the
+ * background) start the measure again instead of counting as a slow machine.
+ */
+export function createFpsCounter({ window = 1, gap = 2 } = {}) {
+  let time = 0, frames = 0;
+  return {
+    value: null,
+    tick(dt) {
+      if (!(dt > 0) || dt > gap) {
+        time = 0;
+        frames = 0;
+        return this.value;
+      }
+      time += dt;
+      frames += 1;
+      if (time >= window) {
+        this.value = frames / time;
+        time = 0;
+        frames = 0;
+      }
+      return this.value;
+    },
+  };
+}
+
+/**
  * Detects a sustained low frame rate. Feed it every frame's real duration; it returns the
  * average FPS once, the first time the rate has stayed under `threshold` for `seconds`.
  * Frames longer than `gap` (tab in the background, a loading hitch) restart the window.

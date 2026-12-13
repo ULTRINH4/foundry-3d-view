@@ -192,8 +192,27 @@ export async function bootMockFoundry({ art }) {
     controls: { render: () => {} },
   };
   const settings = new Map();
+  // The other people at the table: another GM, a player on this scene, one elsewhere, one offline.
+  const me = { id: "user", name: IS_GM ? "Gamemaster" : "Player", isGM: IS_GM, isSelf: true, active: true, viewedScene: "scene1", hasPermission: () => true };
+  const users = [
+    me,
+    { id: "gm2", name: "Second GM", isGM: true, active: true, viewedScene: "scene1" },
+    { id: "p1", name: "Ana", isGM: false, active: true, viewedScene: "scene1" },
+    { id: "p2", name: "Bia", isGM: false, active: true, viewedScene: "other" },
+    { id: "p3", name: "Caio", isGM: false, active: false, viewedScene: "scene1" },
+  ];
+  // The module's socket: what this client sent, and a way to hand it a message from another one.
+  const socket = { sent: [], handlers: new Map(), receive: (name, message) => socket.handlers.get(name)?.(message) };
+  const pings = [];
+  const clipboard = { text: null };
   globalThis.game = {
-    user: { id: "user", isGM: IS_GM },
+    user: me,
+    users: { get: (id) => users.find((u) => u.id === id), filter: (fn) => users.filter(fn) },
+    socket: { on: (name, fn) => socket.handlers.set(name, fn), emit: (name, message) => socket.sent.push([name, message]) },
+    clipboard: { copyPlainText: async (text) => (clipboard.text = text) },
+    version: "13.0-mock",
+    release: { generation: 13, version: "13.0-mock" },
+    system: { id: "mock-system", version: "1.0" },
     paused: false,
     i18n: { localize: (k) => lang[k] ?? k, format: (k, data = {}) => (lang[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => data[n] ?? m) },
     settings: {
@@ -209,6 +228,10 @@ export async function bootMockFoundry({ art }) {
         return v;
       },
       registry: settings,
+      // Foundry's own shape: id -> definition
+      get settings() {
+        return new Map([...settings].map(([id, entry]) => [id, entry.cfg]));
+      },
     },
     keybindings: { register: (mod, key, cfg) => (game.keybindings.registry[`${mod}.${key}`] = cfg), registry: {} },
     modules: new Map([[MODULE_ID, { id: MODULE_ID, active: true }]]),
@@ -217,6 +240,7 @@ export async function bootMockFoundry({ art }) {
   globalThis.canvas = {
     ready: true,
     scene,
+    ping: (point) => (pings.push({ ...point }), true),
     dimensions: { size: g.size, sceneX: g.sceneX, sceneY: g.sceneY, sceneWidth: g.sceneWidth, sceneHeight: g.sceneHeight, width: dims.width, height: dims.height, distance: g.distance },
     grid: {
       type: 1,
@@ -268,5 +292,5 @@ export async function bootMockFoundry({ art }) {
   Hooks.callAll("setup");
   Hooks.callAll("ready");
   Hooks.callAll("canvasReady", canvas);
-  return { scene, placeables, notes, settings };
+  return { scene, placeables, notes, settings, socket, pings, clipboard };
 }

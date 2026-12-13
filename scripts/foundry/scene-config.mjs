@@ -6,6 +6,7 @@
 import { MODULE_ID } from "../core/constants.mjs";
 import { THEME_LIST } from "../core/library.mjs";
 import { libraryButton } from "./library-picker.mjs";
+import { AUTO_OPEN_FLAG } from "../core/auto-open.mjs";
 
 const t = (k) => game.i18n.localize(k);
 const esc = (v) => foundry.utils.escapeHTML?.(String(v ?? "")) ?? String(v ?? "");
@@ -33,6 +34,7 @@ export function injectSceneConfig(app, html) {
   fieldset.className = "f3d-scene-style";
   fieldset.innerHTML = `
     <legend>${t("F3D.Scene.Legend")}</legend>
+    ${row(t("F3D.Scene.AutoOpen"), `<input type="checkbox" name="flags.${MODULE_ID}.${AUTO_OPEN_FLAG}"${doc.getFlag(MODULE_ID, AUTO_OPEN_FLAG) === true ? " checked" : ""}>`, t("F3D.Scene.AutoOpenHint"))}
     ${row(t("F3D.Scene.Theme"), `<select name="${F("theme")}">${themes}</select>`, t("F3D.Scene.ThemeHint"))}
     ${row(t("F3D.Settings.WallTexture.Name"), textureField(F("wallTexture"), style.wallTexture ?? "", "wall"))}
     ${row(t("F3D.Settings.DoorTexture.Name"), textureField(F("doorTexture"), style.doorTexture ?? "", "door"))}

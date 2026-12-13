@@ -19,7 +19,7 @@ import zlib from "node:zlib";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = "ULTRINH4/foundry-3d-view";
 const ID = "foundry-3d-view";
-const RUNTIME = ["module.json", "LICENSE", "README.md", "scripts", "styles", "lang", "vendor", "assets"];
+const RUNTIME = ["module.json", "LICENSE", "README.md", "LEIAME.md", "scripts", "styles", "lang", "vendor", "assets"];
 
 const args = process.argv.slice(2);
 const publish = args.includes("--publish");

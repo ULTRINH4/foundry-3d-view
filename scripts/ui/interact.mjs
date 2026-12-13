@@ -14,6 +14,7 @@
  *    step the selected tokens one square, relative to the screen ("up" = away from the camera)
  *  - C: walls up / cutaway / down
  *  - click a door: open/close it; Q/E: rotate the camera
+ *  - press and hold still on the ground: a ping there, as on the 2D canvas
  *  - right-click on one of your tokens: Foundry's Token HUD; right-click elsewhere: release
  * Dragging anywhere else still moves the camera. The adapter (Foundry or the dev page) decides what each action
  * really does.
@@ -45,6 +46,7 @@ const KEYS = {
  * @param {()=>void} [o.onCycleWalls]                  C: walls up / cutaway / down
  * @param {(id:string, cell:{col:number,row:number})=>void} [o.onStepToken]  arrows/WASD outside move mode:
  *   one square in the direction of the screen ("up" = away from the camera)
+ * @param {(point:{x:number,y:number})=>void} [o.onPing]  press and hold on the ground: the canvas point
  */
 export function createInteraction(view, o) {
   const canvas = view.renderer.domElement;
@@ -56,6 +58,15 @@ export function createInteraction(view, o) {
   let lastHeal = 0;
   let drag = null; // { id, active } while the pointer is held down on one of your tokens
   const DRAG_START = 6; // px before a press on a token becomes a drag
+  const HOLD_MS = 500; // a press held still this long on the ground is a ping (Foundry's own delay)
+  const HOLD_SLOP = 4; // px the pointer may wander meanwhile
+  let hold = null; // timer while a press may still become a ping
+  let held = false; // the press became a ping: letting go is not a click
+
+  const endHold = () => {
+    clearTimeout(hold);
+    hold = null;
+  };
 
   const endDrag = () => {
     if (!drag) return;
@@ -197,12 +208,24 @@ export function createInteraction(view, o) {
   const onDown = (ev) => {
     down = { x: ev.clientX, y: ev.clientY, button: ev.button };
     endDrag();
+    endHold();
+    held = false;
     if (ev.button !== 0 || o.isBusy()) return;
     // A press on one of your tokens may become a drag: keep the camera still meanwhile.
     const hit = view.pick(ev.clientX, ev.clientY);
     if (hit?.type === "token" && o.canControl(hit.id)) {
       drag = { id: hit.id, active: false };
       view.controls.enabled = false;
+      return;
+    }
+    // A press held still on the ground becomes a ping (Ctrl keeps it a plain press, as in 2D).
+    if (hit?.type === "cell" && o.onPing && !ev.ctrlKey) {
+      const point = { x: hit.x, y: hit.y };
+      hold = setTimeout(() => {
+        hold = null;
+        held = true;
+        o.onPing(point);
+      }, HOLD_MS);
     }
   };
 
@@ -231,6 +254,12 @@ export function createInteraction(view, o) {
   };
 
   const onUp = (ev) => {
+    endHold();
+    if (held) {
+      held = false;
+      down = null;
+      return;
+    }
     if (drag?.active) {
       down = null;
       return dragDrop();
@@ -287,6 +316,7 @@ export function createInteraction(view, o) {
   let lastPointer = null;
   const onMove = (ev) => {
     lastPointer = { x: ev.clientX, y: ev.clientY };
+    if (hold && down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > HOLD_SLOP) endHold(); // moving the camera, not pinging
     if (drag && ev.buttons & 1 && !o.isBusy()) return dragMove(ev);
     if (ev.buttons || o.isBusy() || !moving()) return;
     const cell = view.pickCell(ev.clientX, ev.clientY);
@@ -364,6 +394,10 @@ export function createInteraction(view, o) {
     }
   };
 
+  const onCancel = () => {
+    endHold();
+    endDrag();
+  };
   const onEnter = () => (hovering = true);
   const onLeave = () => {
     hovering = false;
@@ -373,7 +407,7 @@ export function createInteraction(view, o) {
   canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointerup", onUp);
   canvas.addEventListener("pointermove", onMove);
-  canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("pointercancel", onCancel);
   canvas.addEventListener("pointerenter", onEnter);
   canvas.addEventListener("pointerleave", onLeave);
   window.addEventListener("keydown", onKey, true);
@@ -401,8 +435,8 @@ export function createInteraction(view, o) {
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointerup", onUp);
       canvas.removeEventListener("pointermove", onMove);
-      canvas.removeEventListener("pointercancel", endDrag);
-      endDrag();
+      canvas.removeEventListener("pointercancel", onCancel);
+      onCancel();
       canvas.removeEventListener("pointerenter", onEnter);
       canvas.removeEventListener("pointerleave", onLeave);
       window.removeEventListener("keydown", onKey, true);

@@ -8,7 +8,7 @@
  */
 import * as THREE from "../../vendor/three/three.module.js";
 import { OrbitControls } from "../../vendor/three/OrbitControls.js";
-import { makeGrid, canvasToWorld, unitsToWorldY, worldToCell, cellRect, cellCenter } from "../core/coords.mjs";
+import { makeGrid, canvasToWorld, worldToCanvas, unitsToWorldY, worldToCell, cellRect, cellCenter } from "../core/coords.mjs";
 import { maxHeightUnderRect, normalizeHeightMap, getHeight } from "../core/heights.mjs";
 import { createBuiltinModel, isCustomModel, loadCustomModel } from "./models.mjs";
 import { CUT_MODES } from "../core/cutaway.mjs";
@@ -16,8 +16,8 @@ import { isLibrarySrc, flickerFactor, TOKEN_BASES } from "../core/library.mjs";
 import { loadLibraryTexture } from "./texture-library.mjs";
 import { Ambience } from "./ambience.mjs";
 import { PlayOverlays } from "./overlays.mjs";
-import { FOG_VERTEX_PARS, FOG_FRAGMENT_PARS } from "./shaders.mjs";
-import { qualityPreset, normalizeQuality, effectivePixelRatio, createFpsMonitor } from "../core/quality.mjs";
+import { FOG_VERTEX_PARS, FOG_FRAGMENT_PARS, FOG_SHADOW_FRAGMENT_PARS } from "./shaders.mjs";
+import { qualityPreset, normalizeQuality, effectivePixelRatio, createFpsMonitor, createFpsCounter } from "../core/quality.mjs";
 import { SPRITE_FACING, tokenFacingYaw, directionRow, animationColumn, sheetCellUV, snapTacticsYaw } from "../core/sprites.mjs";
 import { isOverheadTile, tilePlacement, tileContainsPoint, levelFloorY } from "../core/scene-extras.mjs";
 import { mixin } from "../core/mixin.mjs";
@@ -82,6 +82,7 @@ export class View3D {
     this.options.quality = normalizeQuality(this.options.quality);
     this.quality = qualityPreset(this.options.quality);
     this._fps = createFpsMonitor();
+    this._fpsCounter = createFpsCounter();
     this.container = container;
     this.model = null;
     this.grid = null;
@@ -109,6 +110,27 @@ export class View3D {
     this.renderer.setPixelRatio(Math.min(this.options.pixelRatio, this.quality.pixelRatio));
     this.renderer.domElement.classList.add("f3d-canvas");
     container.appendChild(this.renderer.domElement);
+    // The browser can take the WebGL context away (a driver reset, the video memory needed
+    // elsewhere, a laptop waking up): nothing is drawn until it gives it back. three.js then
+    // rebuilds its own state; the view says what happened (onContextLost / onContextRestored)
+    // so the adapter can tell the user instead of leaving a black screen.
+    this.contextLost = false;
+    this.onContextLost = null;
+    this.onContextRestored = null;
+    this._onContextLost = (ev) => {
+      ev.preventDefault(); // asks the browser to restore the context
+      this.contextLost = true;
+      this.onContextLost?.();
+    };
+    this._onContextRestored = () => {
+      this.contextLost = false;
+      this._shadowKey = null; // the shadow map is gone with the context: place and draw it again
+      this.renderer.shadowMap.needsUpdate = true;
+      this._fps.reset(); // the first frames compile and upload everything again: not a slow machine
+      this.onContextRestored?.();
+    };
+    this.renderer.domElement.addEventListener("webglcontextlost", this._onContextLost);
+    this.renderer.domElement.addEventListener("webglcontextrestored", this._onContextRestored);
 
     this.scene = new THREE.Scene();
     this.perspCamera = new THREE.PerspectiveCamera(40, 1, 0.05, 2000);
@@ -133,7 +155,7 @@ export class View3D {
     this.scene.add(this.hemi, this.sun, this.sun.target);
     // Shadows from the "sun": one shadow map; _applyShadows / _updateShadows keep it set up.
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.04;
     this._applyShadows();
@@ -165,6 +187,7 @@ export class View3D {
       f3dFogSize: { value: new THREE.Vector2(1, 1) },
       f3dAoOn: { value: this.options.wallShading !== false && this.quality.wallShading ? 1 : 0 },
     };
+    this._fogDepth = new Map(); // material uuid ("" = shared) -> its shadow-pass material (see _fogShadow)
 
     this.materials = {
       wall: this._fogged(new THREE.MeshLambertMaterial({ color: 0x8a8580, vertexColors: true }), "dilate", { key: "flat", ao: true }),
@@ -262,6 +285,58 @@ export class View3D {
     };
     material.customProgramCacheKey = () => `f3d-fog-${hideUnseen || "show"}-${extra?.key ?? ""}${extra?.ao ? "-ao" : ""}`;
     return material;
+  }
+
+  /**
+   * What the fog hides throws no shadow. The shadow pass draws casters with a depth material that
+   * knows nothing about the fog, so a tall wall the player has not discovered yet would still
+   * darken ground they can see. This gives a caster a depth material with the walls' own "never
+   * seen" test (see _fogged and FOG_SHADOW_FRAGMENT_PARS).
+   * @param {THREE.Mesh} mesh        a mesh drawn with a _fogged(..., "dilate") material
+   * @param {boolean} [shared]       many meshes with their own copies of a material (props): use
+   *   one depth material for all of them, unless the mesh is a cut-out
+   */
+  _fogShadow(mesh, shared = false) {
+    const src = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (!src) return;
+    // three.js copies the picture and its cut-out threshold onto the depth material while it draws,
+    // so meshes with different pictures cannot share one: a depth material per source material.
+    const cutOut = src.alphaTest > 0 && !!(src.map || src.alphaMap);
+    const key = shared && !cutOut ? "" : src.uuid;
+    let depth = this._fogDepth.get(key);
+    if (!depth) {
+      depth = new THREE.MeshDepthMaterial();
+      depth.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, this.fogUniforms);
+        shader.vertexShader = FOG_VERTEX_PARS + shader.vertexShader.replace(
+          "#include <project_vertex>",
+          `#include <project_vertex>
+          #ifdef USE_INSTANCING
+            vF3dWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+            vec3 f3dN = mat3(modelMatrix) * mat3(instanceMatrix) * normal;
+          #else
+            vF3dWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            vec3 f3dN = mat3(modelMatrix) * normal;
+          #endif
+          vF3dNormal = dot(f3dN, f3dN) > 0.0 ? normalize(f3dN) : vec3(0.0, 1.0, 0.0);`,
+        );
+        shader.fragmentShader = FOG_SHADOW_FRAGMENT_PARS + shader.fragmentShader.replace(
+          "#include <clipping_planes_fragment>",
+          "#include <clipping_planes_fragment>\n  if (f3dFogOn > 0.5 && f3dFogCaster() < 0.04) discard;",
+        );
+      };
+      depth.customProgramCacheKey = () => "f3d-fog-shadow";
+      this._fogDepth.set(key, depth);
+      if (key) {
+        const drop = () => {
+          src.removeEventListener("dispose", drop);
+          if (this._fogDepth.get(key) === depth) this._fogDepth.delete(key);
+          depth.dispose();
+        };
+        src.addEventListener("dispose", drop);
+      }
+    }
+    mesh.customDepthMaterial = depth;
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -627,7 +702,9 @@ export class View3D {
       o.material = Array.isArray(o.material) ? fogged : fogged[0];
     });
     model.traverse((o) => {
-      if (o.isMesh) o.castShadow = o.receiveShadow = true;
+      if (!o.isMesh) return;
+      o.castShadow = o.receiveShadow = true;
+      this._fogShadow(o, true);
     });
     group.add(model);
     entry.mesh = model;
@@ -731,6 +808,11 @@ export class View3D {
     this.textureCache.set(src, done);
     done.catch(() => this.textureCache.delete(src));
     return this._loading(done);
+  }
+
+  /** Frames a second over the last second or so; null until a second has been drawn. */
+  get fps() {
+    return this._fpsCounter.value;
   }
 
   /** Count something that is still loading, a texture or the whole scene (see `settled`). */
@@ -960,8 +1042,9 @@ export class View3D {
 
   /**
    * What is under the pointer: a visible token, a door, or a terrain cell (in that priority for
-   * the nearest hit). Plain walls block picking of what is behind them.
-   * @returns {{type:"token",id:string}|{type:"door",id:string}|{type:"cell",col:number,row:number}|null}
+   * the nearest hit). Plain walls block picking of what is behind them. A cell comes with the
+   * exact canvas point that was hit (x, y).
+   * @returns {{type:"token",id:string}|{type:"door",id:string}|{type:"cell",col:number,row:number,x:number,y:number}|null}
    */
   pick(clientX, clientY) {
     if (!this.terrainMesh) return null;
@@ -990,7 +1073,7 @@ export class View3D {
       if (ud.isWallBatch) return null; // a plain wall blocks the click
       if (hit.object.name === "levelFloor" && !this._opaqueAt(hit)) continue;
       const cell = this._cellFromHit(hit);
-      return cell ? { type: "cell", ...cell } : null;
+      return cell ? { type: "cell", ...cell, ...worldToCanvas(this.grid, hit.point.x, hit.point.z) } : null;
     }
     return null;
   }
@@ -1101,6 +1184,7 @@ export class View3D {
     this._clock = (this._clock ?? 0) + rawDt; // real elapsed time (dt is capped for animations)
     this.frame = (this.frame ?? 0) + 1; // frames drawn so far
     this._updateShadows();
+    this._fpsCounter.tick(rawDt);
     const lowFps = this._fps.sample(rawDt, globalThis.document?.hidden === true);
     if (lowFps !== null) this.options.onLowFps?.(lowFps);
     if (this._rotAnim) {
@@ -1340,8 +1424,13 @@ export class View3D {
     for (const id of [...this.effects.keys()]) this.removeEffect(id);
     this.onFrame = null;
     this.renderer.setAnimationLoop(null);
+    this.renderer.domElement.removeEventListener("webglcontextlost", this._onContextLost);
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this._onContextRestored);
+    this.onContextLost = this.onContextRestored = null;
     this._resizeObserver.disconnect();
     this.clear();
+    for (const m of this._fogDepth.values()) m.dispose();
+    this._fogDepth.clear();
     this.controls.dispose();
     this.boxGeometry.dispose();
     this.wallGeometry.dispose();
@@ -1363,7 +1452,7 @@ export class View3D {
     this.rulerLabel.remove();
     this.renderer.dispose();
     // Free the WebGL context now (browsers cap live contexts; reopening the view must not pile them up)
-    this.renderer.forceContextLoss?.();
+    if (!this.contextLost) this.renderer.forceContextLoss?.();
     this.renderer.domElement.remove();
   }
 }

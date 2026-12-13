@@ -191,6 +191,10 @@ if (!enabled) {
   await atRest(1500);
 }
 check("module active", await gm.evaluate(() => game.modules.get("foundry-3d-view")?.active && !!game.modules.get("foundry-3d-view").api));
+// A world is paused when its server has just started: the pause banner would sit in the pictures.
+await gm.evaluate(() => {
+  if (game.paused) game.togglePause(false, { broadcast: true });
+});
 
 const ids = await gm.evaluate(async () => {
   const MOD = "/modules/foundry-3d-view";
@@ -315,17 +319,24 @@ if (toolVisible) await gm.locator(toolSel).first().click();
 else await gm.evaluate(() => game.modules.get("foundry-3d-view").api.open());
 await gm.waitForFunction(() => game.modules.get("foundry-3d-view").api.isOpen, null, { timeout: 30000 });
 await gm.waitForFunction(() => !!game.modules.get("foundry-3d-view").api._controller?.interaction, null, { timeout: 60000 });
+// With no token selected the GM's view starts on the scene's first token, and Foundry lists the
+// tokens in the order of their random ids: start on the same one every run, for the pictures.
+await gm.evaluate((id) => {
+  const doc = canvas.scene.tokens.get(id), size = canvas.dimensions.size;
+  game.modules.get("foundry-3d-view").api._controller.view.resetCamera({ x: doc.x + (doc.width * size) / 2, y: doc.y + (doc.height * size) / 2 });
+}, ids.tokens.mage);
 await atRest(1500);
 // Interface: first-time welcome card, captioned toolbar groups, GM drawer, shortcuts panel
 const ui = await gm.evaluate(async () => {
   const q = (s) => document.querySelector(s);
-  const out = { welcome: !!q("#f3d-overlay .f3d-welcome") };
+  const out = { welcome: !!q("#f3d-overlay .f3d-welcome"), demoOffer: !!q("#f3d-overlay .f3d-welcome-demo") };
   q(".f3d-welcome-ok")?.click();
   await new Promise((r) => setTimeout(r, 800));
   out.welcomeGone = !q("#f3d-overlay .f3d-welcome") && game.settings.get("foundry-3d-view", "seenWelcome") === true;
   out.groups = [...document.querySelectorAll(".f3d-hud .f3d-group[data-label]")].map((g) => g.dataset.label);
   const shown = (key) => !!q(`.f3d-btn[data-key="${key}"]`)?.offsetParent;
   out.drawerClosed = !shown("painting") && !shown("assets");
+  out.playersButton = shown("players");
   q('.f3d-btn[data-key="gm"]').click();
   out.drawerOpen = shown("painting") && shown("assets");
   q('.f3d-btn[data-key="help"]').click();
@@ -340,6 +351,7 @@ const ui = await gm.evaluate(async () => {
 check("first open shows the welcome card once (saved per player)", ui.welcome && ui.welcomeGone, JSON.stringify(ui));
 check("toolbar in captioned groups: play, camera, walls & view, GM", ui.groups.length >= 4 && ui.themed, JSON.stringify(ui.groups));
 check("GM tools folded in a drawer until asked for", ui.drawerClosed && ui.drawerOpen, JSON.stringify(ui));
+check("GM: the welcome card offers the demo scene, the toolbar has 'Open for players'", ui.demoOffer && ui.playersButton, JSON.stringify(ui));
 check("shortcuts panel (?) opens and closes", ui.help >= 10 && ui.helpGone, JSON.stringify(ui));
 await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-toolbar.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 await gm.locator('.f3d-btn[data-key="gm"]').click(); // fold the drawer again
@@ -356,6 +368,24 @@ const cfg = await gm.evaluate(async () => {
   out.tabs = [...dlg.querySelectorAll(".f3d-tab")].map((b) => b.dataset.tab);
   out.rows = dlg.querySelectorAll(".form-group[data-setting]").length;
   out.perf = !!dlg.querySelector('[name="f3d.quality"]') && !!dlg.querySelector('[name="f3d.fpsHint"]');
+  const help = dlg.querySelector('.f3d-tab-pane[data-tab="help"]');
+  out.help = {
+    demo: !!help?.querySelector('[data-f3d-action="demo"]'), diagnostics: !!help?.querySelector('[data-f3d-action="diagnostics"]'),
+    links: [...(help?.querySelectorAll(".f3d-help-links a") ?? [])].map((a) => a.getAttribute("href")),
+    autoOpenOption: !!dlg.querySelector('.f3d-tab-pane[data-tab="camera"] [name="f3d.autoOpen"]'),
+  };
+  // "Copy diagnostics" through the window's own button (the clipboard is watched, not used)
+  const copy = game.clipboard.copyPlainText;
+  const wallTexture = game.settings.get("foundry-3d-view", "wallTexture");
+  await game.settings.set("foundry-3d-view", "wallTexture", "f3d-assets/bricks.png"); // a file of this world: must not show
+  await wait(300);
+  game.clipboard.copyPlainText = async (text) => (out.diagnostics = text);
+  help?.querySelector('[data-f3d-action="diagnostics"]')?.click();
+  for (let i = 0; i < 20 && !out.diagnostics; i++) await wait(100);
+  game.clipboard.copyPlainText = copy;
+  await game.settings.set("foundry-3d-view", "wallTexture", wallTexture);
+  out.names = { world: game.world.id, title: game.world.title, scene: canvas.scene.name, user: game.user.name, system: game.system.id,
+    version: game.modules.get("foundry-3d-view").version, foundry: game.version };
   dlg.querySelector('.f3d-tab[data-tab="ambience"]').click();
   out.switched = dlg.querySelector('.f3d-tab-pane[data-tab="ambience"]').classList.contains("active") && !dlg.querySelector('.f3d-tab-pane[data-tab="camera"]').classList.contains("active");
   const before = game.settings.get("foundry-3d-view", "dust3d");
@@ -404,7 +434,20 @@ const quality = await gm.evaluate(async () => {
 check("quality preset applies live (low and back to high)", quality.low && quality.high, JSON.stringify(quality));
 check("low FPS suggests a lighter quality, once", quality.hintOnce, JSON.stringify(quality));
 check("settings: one 'Configure 3D View' menu instead of a long list", cfg.menu && cfg.inList === 0, JSON.stringify(cfg));
-check("settings window: tabs built from the settings", cfg.tabs?.length === 6 && cfg.perf && cfg.rows > 25, JSON.stringify(cfg));
+check("settings window: tabs built from the settings", cfg.tabs?.length === 7 && cfg.perf && cfg.rows > 25, JSON.stringify({ ...cfg, diagnostics: undefined }));
+check("settings window: Help tab (demo scene, diagnostics, guide and report links) and the player's 'let the GM open it' option",
+  cfg.tabs?.at(-1) === "help" && cfg.help?.demo && cfg.help.diagnostics && cfg.help.autoOpenOption && cfg.help.links.length === 2
+  && cfg.help.links.every((h) => h.startsWith("https://github.com/")), JSON.stringify(cfg.help));
+{
+  const d = cfg.diagnostics ?? "", n = cfg.names ?? {};
+  check("diagnostics: versions, graphics card, frame rate, settings and active modules",
+    d.includes(`**Module:** foundry-3d-view ${n.version}`) && d.includes(`**Foundry:** ${n.foundry}`) && d.includes(`**System:** ${n.system} `)
+    && /\*\*Graphics:\*\* (?!unknown)\S/.test(d) && /\*\*3D view:\*\* open, (\d+ FPS|FPS not measured yet), quality /.test(d) && d.includes("quality=") && /Active modules \(\d+\):\*\* .*foundry-3d-view/.test(d),
+    d.replace(/\n/g, " | ").slice(0, 900));
+  check("diagnostics: no world, scene or user name and no file path",
+    !!d && ![n.world, n.title, n.scene, n.user, "f3d-assets", "bricks"].some((s) => s && d.includes(s)) && d.includes("wallTexture=(custom)"),
+    JSON.stringify(n));
+}
 check("settings window: tabs switch, Save stores what changed", cfg.switched && cfgSaved.dust && cfgSaved.range && cfgSaved.closed, JSON.stringify(cfgSaved));
 
 const gmState = await gm.evaluate(() => {
@@ -829,6 +872,8 @@ const sceneField = await gm.evaluate(() => {
   const sel = document.querySelector('.f3d-scene-style select[name="flags.foundry-3d-view.style.theme"]');
   return sel ? sel.options.length : 0;
 });
+check("Scene config has 'Open in 3D for players'",
+  await gm.evaluate(() => document.querySelector('.f3d-scene-style input[type="checkbox"][name="flags.foundry-3d-view.autoOpen"]')?.checked === false));
 let themed = null;
 if (sceneField) {
   await gm.evaluate(() => {
@@ -1035,6 +1080,56 @@ const play = await gm.evaluate(async (ids) => {
 }, ids);
 check("spell area (measured template) drawn in 3D and removed with it", play.template && play.templateGone, JSON.stringify(play));
 check("pings show in 3D", play.ping);
+
+// Ping from inside 3D: press and hold still on the ground. It is Foundry's own ping, so everyone
+// on the scene sees it; a click or a camera drag is not one.
+const hold = await gm.evaluate(() => {
+  const c = game.modules.get("foundry-3d-view").api._controller, v = c.view, d = canvas.dimensions;
+  const taken = (col, row) => canvas.tokens.placeables.some((t) => {
+    const x = d.sceneX + (col + 0.5) * d.size, y = d.sceneY + (row + 0.5) * d.size;
+    return x > t.document.x - d.size && x < t.document.x + (t.document.width + 1) * d.size && y > t.document.y - d.size && y < t.document.y + (t.document.height + 1) * d.size;
+  });
+  const cell = [[4, 6], [3, 3], [6, 7], [7, 3], [3, 7]].map(([col, row]) => ({ col, row })).find((k) => !taken(k.col, k.row));
+  const real = canvas.ping;
+  window._f3dHold = { real, topDown: v.topDown, calls: [] };
+  canvas.ping = function (origin, options) {
+    window._f3dHold.calls.push({ x: origin.x, y: origin.y });
+    return real.call(this, origin, options);
+  };
+  v.setTopDown(true);
+  v.resetCamera({ x: d.sceneX + (cell.col + 0.5) * d.size, y: d.sceneY + (cell.row + 0.5) * d.size });
+  return { cell, x: d.sceneX + (cell.col + 0.5) * d.size, y: d.sceneY + (cell.row + 0.5) * d.size, size: d.size };
+});
+await atRest(1500);
+pt = await screenOf("cell", hold.cell);
+await gm.mouse.move(pt.x, pt.y);
+await gm.mouse.down();
+await sleep(250);
+const holdEarly = await gm.evaluate(() => window._f3dHold.calls.length);
+await sleep(500);
+const holdDone = await gm.evaluate(() => ({ calls: window._f3dHold.calls, drawn: game.modules.get("foundry-3d-view").api._controller.view.overlays.pings.length }));
+await gm.mouse.up();
+await atRest(300);
+await gm.mouse.click(pt.x, pt.y); // a click
+await gm.mouse.move(pt.x, pt.y);
+await gm.mouse.down();
+await gm.mouse.move(pt.x + 80, pt.y, { steps: 5 }); // the camera is dragged
+await sleep(700);
+await gm.mouse.up();
+const holdAfter = await gm.evaluate(() => {
+  const v = game.modules.get("foundry-3d-view").api._controller.view;
+  const n = window._f3dHold.calls.length;
+  canvas.ping = window._f3dHold.real;
+  v.setTopDown(window._f3dHold.topDown);
+  v.resetCamera();
+  delete window._f3dHold;
+  return n;
+});
+await atRest(800);
+check("press and hold on the ground pings that spot through Foundry, after half a second",
+  holdEarly === 0 && holdDone.calls.length === 1 && holdDone.drawn > 0 && Math.abs(holdDone.calls[0].x - hold.x) < hold.size / 2 && Math.abs(holdDone.calls[0].y - hold.y) < hold.size / 2,
+  JSON.stringify({ holdEarly, holdDone, hold }));
+check("a click or a camera drag is not a ping", holdAfter === 1, String(holdAfter));
 check("targets show a reticle in 3D", play.target && play.targetGone);
 check("token name shown in 3D following its display mode", play.label && play.labelGone, JSON.stringify(play));
 
@@ -1524,12 +1619,86 @@ const locked = await pl.evaluate(async (id) => {
 check("player: locked door stays locked", locked === 2);
 await gm.evaluate((id) => canvas.scene.walls.get(id).update({ ds: 0 }), ids.corridorDoor);
 
+// A GM "pull" ping (Shift + hold) brings every 2D view to the spot: the player's 3D camera goes too
+{
+  const spot = await gm.evaluate(() => ({ x: canvas.dimensions.sceneX + 1950, y: canvas.dimensions.sceneY + 1250 }));
+  const before = await pl.evaluate(() => {
+    const v = game.modules.get("foundry-3d-view").api._controller.view;
+    return { x: v.controls.target.x, z: v.controls.target.z };
+  });
+  await gm.evaluate((spot) => canvas.ping(spot, { pull: true }), spot);
+  await sleep(500);
+  const pinged = await pl.evaluate(() => game.modules.get("foundry-3d-view").api._controller.view.overlays.pings.length);
+  await atRest(1500);
+  const pull = await pl.evaluate(({ spot, before }) => {
+    const v = game.modules.get("foundry-3d-view").api._controller.view, g = v.grid;
+    const want = { x: (spot.x - g.centerX) / g.size, z: (spot.y - g.centerY) / g.size };
+    return {
+      moved: Math.hypot(v.controls.target.x - before.x, v.controls.target.z - before.z),
+      off: Math.hypot(v.controls.target.x - want.x, v.controls.target.z - want.z),
+    };
+  }, { spot, before });
+  check("player: the GM's ping shows in the player's 3D view", pinged > 0, String(pinged));
+  check("player: a GM pull ping moves the 3D camera to the spot", pull.moved > 1 && pull.off < 0.5, JSON.stringify(pull));
+}
+
 // Close from the HUD (system welcome dialogs can pop up late: close them first)
 await closePopups(pl);
 await pl.locator(".f3d-close").click();
 await atRest(500);
 check("close button removes the overlay", await pl.evaluate(() => !document.getElementById("f3d-overlay")));
 await gm.evaluate(() => game.modules.get("foundry-3d-view").api.close());
+
+// Open for players. A scene marked "Open in 3D for players" opens the view of the players on it,
+// not the GM's; the same scene drawn again leaves a closed view closed; arriving opens it.
+{
+  const isOpen = () => game.modules.get("foundry-3d-view").api.isOpen;
+  const opens = (page, timeout = 20000) => page.waitForFunction(isOpen, null, { timeout }).then(() => true, () => false);
+  await gm.evaluate(() => canvas.scene.setFlag("foundry-3d-view", "autoOpen", true));
+  check("scene marked 'Open in 3D for players': the view opens for the player on it", await opens(pl));
+  await atRest(1500);
+  check("scene marked 'Open in 3D for players': the GM's own view stays closed", await gm.evaluate(isOpen) === false);
+  await pl.evaluate(() => game.modules.get("foundry-3d-view").api.close());
+  await pl.evaluate(async () => {
+    await canvas.draw();
+  });
+  await pl.waitForFunction(() => canvas.ready, null, { timeout: 60000 });
+  await atRest(2000);
+  check("the same scene drawn again does not reopen the view the player closed", await pl.evaluate(isOpen) === false);
+  await pl.reload({ waitUntil: "domcontentloaded" });
+  await pl.waitForFunction(() => globalThis.game?.ready === true && canvas?.ready, null, { timeout: 120000 });
+  check("a player arriving at a marked scene gets the 3D view", await opens(pl, 30000));
+  await pl.waitForFunction(() => !!game.modules.get("foundry-3d-view").api._controller?.interaction, null, { timeout: 60000 }).catch(() => {});
+  await closePopups(pl);
+  await pl.evaluate(() => game.modules.get("foundry-3d-view").api.close());
+  await gm.evaluate(() => canvas.scene.unsetFlag("foundry-3d-view", "autoOpen"));
+  await atRest(1000);
+
+  // The GM's "Open for players" button, and the player's own "let the GM open it" option
+  await gm.evaluate(() => game.modules.get("foundry-3d-view").api.open());
+  await gm.waitForFunction(() => !!game.modules.get("foundry-3d-view").api._controller?.interaction, null, { timeout: 60000 });
+  await atRest(1000);
+  const said = await gm.evaluate(async () => {
+    const info = ui.notifications.info;
+    let text = "";
+    ui.notifications.info = (m, ...rest) => { text = String(m); return info.call(ui.notifications, m, ...rest); };
+    document.querySelector('.f3d-btn[data-key="players"]').click();
+    await new Promise((r) => setTimeout(r, 200));
+    ui.notifications.info = info;
+    return text;
+  });
+  check("GM's 'Open for players' opens the view of the players on the scene", await opens(pl), said);
+  check("GM is told how many players were asked", /\(1\)/.test(said), said);
+  await pl.evaluate(async () => {
+    game.modules.get("foundry-3d-view").api.close();
+    await game.settings.set("foundry-3d-view", "autoOpen", false);
+  });
+  await gm.locator('.f3d-btn[data-key="players"]').click();
+  await sleep(2500);
+  check("a player who turned 'let the GM open it' off keeps deciding alone", await pl.evaluate(isOpen) === false);
+  await pl.evaluate(() => game.settings.set("foundry-3d-view", "autoOpen", true));
+  await gm.evaluate(() => game.modules.get("foundry-3d-view").api.close());
+}
 
 /* ------------------------------------------------------------------------------------------ */
 /* Foundry v14: native scene levels                                                            */
@@ -1665,6 +1834,68 @@ if (GEN >= "v14") {
   await pl.screenshot({ path: join(shots, `foundry-real-${GEN}-levels-player.png`) }).catch((e) => console.log("screenshot failed:", e.message));
   await pl.evaluate(() => game.modules.get("foundry-3d-view").api.close());
   await gm.evaluate(() => game.modules.get("foundry-3d-view").api.close());
+}
+// Demo scene: one click on the welcome card makes a furnished dungeon and shows it to the GM only
+{
+  const playerScene = await pl.evaluate(() => canvas.scene?.id);
+  await gm.evaluate(async () => {
+    // start clean: what an earlier run left behind
+    for (const s of game.scenes.filter((s) => s.getFlag("foundry-3d-view", "demo"))) await s.delete();
+    for (const a of game.actors.filter((a) => a.getFlag("foundry-3d-view", "demo"))) await a.delete();
+    for (const f of game.folders.filter((f) => f.getFlag("foundry-3d-view", "demo"))) await f.delete();
+    await game.settings.set("foundry-3d-view", "seenWelcome", false);
+    await game.modules.get("foundry-3d-view").api.open();
+  });
+  await gm.waitForSelector("#f3d-overlay .f3d-welcome-demo", { timeout: 60000 });
+  await closePopups(gm);
+  await gm.locator("#f3d-overlay .f3d-welcome-demo").click();
+  const made = await gm.waitForFunction(() => canvas.ready && canvas.scene?.getFlag("foundry-3d-view", "demo") === true && game.modules.get("foundry-3d-view").api.isOpen
+    && !!game.modules.get("foundry-3d-view").api._controller?.interaction, null, { timeout: 90000 }).then(() => true, () => false);
+  await atRest(3000);
+  const demo = made ? await gm.evaluate(async () => {
+    const api = game.modules.get("foundry-3d-view").api, scene = canvas.scene, v = api._controller.view, d = canvas.dimensions;
+    const [a, b] = await Promise.all([api.createDemoScene(), api.createDemoScene()]); // asked again, twice at once
+    const types = game.documentTypes.Actor.filter((t) => t !== "base");
+    const wall = scene.walls.contents.find((w) => w.door === 2); // the secret door: (700,1100)-(800,1100) on a map drawn for a 200 px border
+    return {
+      once: a === scene && b === scene && game.scenes.filter((s) => s.getFlag("foundry-3d-view", "demo")).length === 1,
+      walls: scene.walls.size, doors: scene.walls.filter((w) => w.door > 0).length, tokens: scene.tokens.size, tiles: scene.tiles.size, lights: scene.lights.size,
+      aligned: !!wall && wall.c[0] - d.sceneX === 500 && wall.c[1] - d.sceneY === 900,
+      actors: scene.tokens.filter((t) => !!t.actor).length,
+      actorTypes: [...new Set(scene.tokens.map((t) => t.actor?.type))].join(),
+      systemType: types.includes(CONFIG.Actor.defaultType) ? CONFIG.Actor.defaultType : types[0],
+      folders: game.folders.filter((f) => f.getFlag("foundry-3d-view", "demo")).length,
+      heroForAll: scene.tokens.find((t) => t.getFlag("foundry-3d-view", "demo") === "hero")?.actor?.ownership?.default === 3,
+      ogreForGm: scene.tokens.find((t) => t.getFlag("foundry-3d-view", "demo") === "boss")?.actor?.ownership?.default === 0,
+      background: scene.initialLevel?.background?.src ?? scene.background?.src,
+      theme: scene.getFlag("foundry-3d-view", "style")?.theme,
+      notActive: !scene.active,
+      welcomeDone: game.settings.get("foundry-3d-view", "seenWelcome") === true && !document.querySelector("#f3d-overlay .f3d-welcome"),
+      view: { walls: v.walls.size, tokens: v.tokens.size, tiles: v.tiles.size, props: [...v.tiles.values()].filter((t) => t.isModel).length, map: !!v.bgTexture,
+        stone: v.wallMaterialKeyOf(scene.walls.contents.find((w) => !w.door).id), relief: [...v.getHeights().data].some((h) => h > 0) },
+    };
+  }) : null;
+  await gm.evaluate(() => { const v = game.modules.get("foundry-3d-view").api._controller?.view; v?.resetCamera(); });
+  await atRest(2000);
+  await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-demo.png`) }).catch((e) => console.log("screenshot failed:", e.message));
+  check("demo scene: one click on the welcome card makes it, shows it and keeps the 3D view open", made && !!demo?.welcomeDone, JSON.stringify(demo));
+  check("demo scene: walls, doors, tokens, pictures, 3D props and lights, lined up with the map",
+    !!demo && demo.walls === 25 && demo.doors === 3 && demo.tokens === 4 && demo.tiles === 30 && demo.lights === 4 && demo.aligned
+    && String(demo.background).endsWith("modules/foundry-3d-view/assets/demo/map.webp"), JSON.stringify(demo));
+  check("demo scene: every token has an actor of the game system's type; heroes for everybody, monsters for the GM",
+    !!demo && demo.actors === 4 && demo.actorTypes === demo.systemType && demo.folders === 1 && demo.heroForAll && demo.ogreForGm, JSON.stringify(demo));
+  check("demo scene: drawn in 3D with its heights, props and the dungeon look",
+    !!demo && demo.view.walls === 25 && demo.view.tokens === 4 && demo.view.tiles === 30 && demo.view.props === 28 && demo.view.map && demo.view.relief
+    && demo.theme === "dungeon" && demo.view.stone === "tex:repeat:1:f3d:wall/dungeon-stone", JSON.stringify(demo?.view));
+  check("demo scene: asking again finds it instead of making another", !!demo?.once);
+  check("demo scene: only the GM is taken there (viewed, not activated)", !!demo?.notActive && (await pl.evaluate(() => canvas.scene?.id)) === playerScene);
+  await gm.evaluate(async (back) => {
+    game.modules.get("foundry-3d-view").api.close();
+    await game.scenes.get(back)?.view();
+    for (const s of game.scenes.filter((s) => s.getFlag("foundry-3d-view", "demo"))) await s.delete();
+    for (const a of game.actors.filter((a) => a.getFlag("foundry-3d-view", "demo"))) await a.delete();
+    for (const f of game.folders.filter((f) => f.getFlag("foundry-3d-view", "demo"))) await f.delete();
+  }, playerScene);
 }
 check("no deprecation warnings caused by the module", moduleDeprecations.length === 0, moduleDeprecations.slice(0, 2).join(" | "));
 

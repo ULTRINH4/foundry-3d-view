@@ -3,11 +3,9 @@
  * and the wall UV modes). Strings only.
  */
 export const FOG_VERTEX_PARS = "varying vec3 vF3dWorld;\nvarying vec3 vF3dNormal;\n";
-export const FOG_FRAGMENT_PARS = `
-uniform sampler2D f3dLightMap;
-uniform sampler2D f3dColorMap;
-uniform float f3dLightOn;
-uniform float f3dUnlit;
+/* The fog-of-war lookup: which square a fragment belongs to and whether it has been seen. Shared by
+ * the colour pass (FOG_FRAGMENT_PARS) and the shadow pass (FOG_SHADOW_FRAGMENT_PARS). */
+const FOG_LOOKUP = `
 uniform sampler2D f3dFogMap;
 uniform float f3dFogOn;
 uniform vec2 f3dFogMin;
@@ -32,11 +30,20 @@ float f3dFogCell() {
   return f3dFogAt(floor(f3dFogUV() * f3dFogSize));
 }
 // Same, but a square next to a seen square counts as seen: walls bounding what you can see stay whole.
-float f3dFogCellDilated() {
-  vec2 c = floor(f3dFogUV() * f3dFogSize);
+float f3dFogDilatedAt(vec2 c) {
   return max(f3dFogAt(c), max(max(f3dFogAt(c + vec2(1.0, 0.0)), f3dFogAt(c - vec2(1.0, 0.0))),
                               max(f3dFogAt(c + vec2(0.0, 1.0)), f3dFogAt(c - vec2(0.0, 1.0)))));
 }
+float f3dFogCellDilated() {
+  return f3dFogDilatedAt(floor(f3dFogUV() * f3dFogSize));
+}
+`;
+export const FOG_FRAGMENT_PARS = `
+uniform sampler2D f3dLightMap;
+uniform sampler2D f3dColorMap;
+uniform float f3dLightOn;
+uniform float f3dUnlit;
+${FOG_LOOKUP}
 // Foundry lighting. Light map: rgb = light factor (multiplied, like Foundry's illumination layer),
 // a = seen only by vision (darkvision greys). Colour map: coloured light added with a screen blend.
 vec3 f3dApplyLightK(vec3 c, float k);
@@ -66,6 +73,20 @@ vec3 f3dApplyFog(vec3 c) {
   vec3 explored = vec3(lum) * 0.5;
   vec3 col = mix(explored, c, smoothstep(0.6, 0.95, v));
   return col * smoothstep(0.0, 0.35, v);
+}
+`;
+
+/* Shadow pass. A caster the fog hides throws no shadow: otherwise a tall wall the player has not
+ * discovered would give itself away on ground they can see. The shadow pass draws the faces turned
+ * away from the sun, so the test looks at the square in front of the face and at the one behind
+ * it: a wall seen from either side keeps its whole shadow. */
+export const FOG_SHADOW_FRAGMENT_PARS = `
+${FOG_LOOKUP}
+float f3dFogCaster() {
+  vec2 off = vF3dNormal.xz * 0.35;
+  vec2 front = floor(((vF3dWorld.xz + off - f3dFogMin) / f3dFogSize) * f3dFogSize);
+  vec2 back = floor(((vF3dWorld.xz - off - f3dFogMin) / f3dFogSize) * f3dFogSize);
+  return max(f3dFogDilatedAt(front), f3dFogDilatedAt(back));
 }
 `;
 

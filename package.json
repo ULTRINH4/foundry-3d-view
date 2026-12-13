@@ -9,6 +9,8 @@
     "vendor": "node tools/vendor-three.mjs",
     "dev": "node tools/serve.mjs",
     "screenshot": "node tools/screenshot.mjs",
+    "demo": "node tools/make-demo.mjs",
+    "animation": "node tools/make-animation.mjs",
     "selftest": "node tools/selftest.mjs",
     "e2e": "node tools/foundry-e2e.mjs",
     "build": "node tools/release.mjs",

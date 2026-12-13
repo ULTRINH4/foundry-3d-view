@@ -216,7 +216,20 @@
 .f3d-help kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--f3d-border); border-bottom-width: 2px; border-radius: 4px; background: var(--f3d-bg-soft); font: 12px var(--font-mono, monospace); white-space: nowrap; }
 .f3d-welcome { left: 50%; top: 18%; transform: translateX(-50%); width: min(440px, calc(100% - 32px)); }
 .f3d-welcome ol { margin: 0; padding: 10px 14px 4px 30px; display: grid; gap: 6px; line-height: 1.35; }
-.f3d-welcome footer { padding: 8px 10px 10px; text-align: right; }
+.f3d-welcome footer { padding: 8px 10px 10px; display: flex; justify-content: flex-end; gap: 8px; }
+.f3d-welcome-demo-hint { margin: 4px 14px 0; color: var(--f3d-fg-dim); line-height: 1.35; }
+.f3d-welcome-demo { width: auto; padding: 4px 14px; color: var(--f3d-fg); background: transparent; border: 1px solid var(--f3d-border); border-radius: 4px; cursor: pointer; }
+.f3d-welcome-demo:hover { border-color: var(--f3d-accent); }
+/* The WebGL context was lost: a note in the middle of the (empty) picture, with a way out. */
+.f3d-context-lost {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 7;
+  width: min(420px, calc(100% - 32px)); padding: 14px 16px; text-align: center; pointer-events: auto;
+  font-family: var(--font-body, "Signika", system-ui, sans-serif); font-size: 13px;
+  color: var(--f3d-fg); background: var(--f3d-bg); border: 1px solid var(--f3d-accent); border-radius: var(--f3d-radius);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+.f3d-context-lost p { margin: 0 0 10px; line-height: 1.4; }
+.f3d-context-lost button { width: auto; padding: 4px 14px; color: #fff; background: var(--f3d-accent); border: 1px solid var(--f3d-accent); border-radius: 4px; cursor: pointer; }
 .f3d-welcome-ok { width: auto; padding: 4px 14px; color: #fff; background: var(--f3d-accent); border: 1px solid var(--f3d-accent); border-radius: 4px; cursor: pointer; }
 .f3d-asset { background: var(--f3d-bg-soft); border-color: var(--f3d-border); color: var(--f3d-fg); }
 .f3d-asset.active { border-color: var(--f3d-accent); background: color-mix(in srgb, var(--f3d-accent) 25%, var(--f3d-bg-soft)); }
@@ -235,6 +248,10 @@
 .f3d-settings .form-group > label { flex: 2; }
 .f3d-settings .form-group:has(input[type="checkbox"]) .form-fields { flex: 0 0 36px; justify-content: flex-end; }
 .f3d-settings .f3d-client { font-size: 10px; opacity: 0.6; margin-left: 4px; }
+.f3d-help-action { margin-bottom: 14px; }
+.f3d-help-action button { width: auto; padding: 0 14px; height: 34px; }
+.f3d-help-action .hint { margin: 6px 0 0; }
+.f3d-help-links { display: flex; flex-wrap: wrap; gap: 18px; margin: 18px 0 0; }
 .f3d-range-value { flex: 0 0 38px; text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) {
   .f3d-settings { grid-template-columns: 1fr; }

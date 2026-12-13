@@ -65,6 +65,7 @@ export class WallsPart {
       existing.height = pose.top - pose.bottom;
       this._placeDoorLeaf(existing.door.pivot, existing.mesh, pose, existing.height * existing.cut);
       existing.mesh.material = doorMat;
+      this._fogShadow(existing.mesh);
       existing.materialKey = key;
       existing.door.target = pose.angle;
       existing.object.visible = this._levelVisible(w.levelIndex);
@@ -87,6 +88,7 @@ export class WallsPart {
       pivot.rotation.y = pose.angle;
       const mesh = new THREE.Mesh(this.boxGeometry, doorMat);
       mesh.castShadow = mesh.receiveShadow = true;
+      this._fogShadow(mesh);
       const height = pose.top - pose.bottom;
       this._placeDoorLeaf(pivot, mesh, pose, height * cut);
       mesh.userData.wallId = w.id;
@@ -101,6 +103,7 @@ export class WallsPart {
       const gkey = glassMaterialKey(w, { glassTexture: this.options.glassTexture });
       const mesh = new THREE.Mesh(this.boxGeometry, this._wallMaterial(gkey));
       mesh.castShadow = mesh.receiveShadow = true;
+      this._fogShadow(mesh);
       const height = box.top - box.bottom;
       mesh.position.set(box.cx, box.bottom, box.cz);
       mesh.rotation.y = box.angle;
@@ -120,6 +123,7 @@ export class WallsPart {
       const part = (s, mat, thick) => {
         const m = new THREE.Mesh(this.boxGeometry, mat);
         m.castShadow = !mat.transparent; // the frame casts a shadow, the glass does not
+        if (m.castShadow) this._fogShadow(m);
         m.receiveShadow = true;
         m.position.y = s.bottom;
         m.scale.set(box.length + (thick === box.thickness ? box.thickness : 0), s.top - s.bottom, thick);
@@ -353,6 +357,7 @@ export class WallsPart {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = true;
+    this._fogShadow(mesh);
     mesh.name = "walls";
     mesh.userData.isWallBatch = true;
     mesh.count = 0;

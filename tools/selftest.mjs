@@ -7,7 +7,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { startServer } from "./serve.mjs";
-import { findBrowser, glArgs } from "./browser.mjs";
+import { findBrowser, glArgs, softwareGL } from "./browser.mjs";
 
 const browser = findBrowser();
 
@@ -21,15 +21,35 @@ const pages = process.argv.slice(2).length ? process.argv.slice(2) : [
 
 const port = 8176;
 const server = await startServer(port);
+const run = promisify(execFile);
+// Headless Edge/Chrome sometimes hangs on a page (more so when it draws in software), so a page
+// gets a few tries; one that never answers fails instead of stopping the whole run.
+const TRIES = 3, TIMEOUT = softwareGL ? 300000 : 120000;
+async function dump(page) {
+  for (let attempt = 1; attempt <= TRIES; attempt++) {
+    try {
+      return await run(browser, [
+        "--headless=new", ...glArgs(), "--enable-logging=stderr",
+        "--window-size=1400,850", "--virtual-time-budget=30000", "--dump-dom",
+        `http://127.0.0.1:${port}/${page}`,
+      ], { timeout: TIMEOUT, maxBuffer: 1e8 });
+    } catch (e) {
+      console.log(`  try ${attempt} failed (${e.killed ? "timed out" : `exit code ${e.code}`})`);
+    }
+  }
+  return null;
+}
 let allOk = true;
 try {
   for (const page of pages) {
     console.log(`\n== ${page}`);
-    const { stdout, stderr } = await promisify(execFile)(browser, [
-      "--headless=new", ...glArgs(), "--enable-logging=stderr",
-      "--window-size=1400,850", "--virtual-time-budget=30000", "--dump-dom",
-      `http://127.0.0.1:${port}/${page}`,
-    ], { timeout: 300000, maxBuffer: 1e8 });
+    const out = await dump(page);
+    if (!out) {
+      console.log(`FAIL  the browser did not finish the page in ${TRIES} tries`);
+      allOk = false;
+      continue;
+    }
+    const { stdout, stderr } = out;
     const lines = stderr.split(/\r?\n/).filter((l) => l.includes("CONSOLE") && l.includes("127.0.0.1") && !l.includes("GPU stall"));
     for (const l of lines) console.log("page:", l.replace(/^.*?CONSOLE[^\]]*\] /, ""));
     const m = stdout.match(/data-selftest="([^"]*)"/);

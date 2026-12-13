@@ -16,6 +16,7 @@
   "esmodules": [
     "scripts/main.mjs"
   ],
+  "socket": true,
   "styles": [
     "styles/foundry-3d-view.css"
   ],

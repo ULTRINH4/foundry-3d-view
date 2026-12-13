@@ -6,6 +6,7 @@
  *
  * URL params: ?topdown=1  ?player=1  ?az=<deg>  ?paint=1  ?cutaway=1 (The Sims cutaway)  ?cut=up|cutaway|down  ?select=<tokenId>  ?selftest=1
  *             ?walls=map|texture|flat  ?camera=tactics  ?sprites=camera|billboard|standee
+ *             ?scene=demo  the module's own demo scene (assets/demo) instead of the sample, with its pictures and its theme
  */
 import * as THREE from "../vendor/three/three.module.js";
 import { View3D } from "../scripts/render/view3d.mjs";
@@ -19,15 +20,28 @@ import { lightLevels } from "../scripts/core/lighting.mjs";
 import { reachable, attackRing, wallBlocker, diagonalCostFor } from "../scripts/core/movement.mjs";
 import { gridSquares, DIAGONALS, formatDistance } from "../scripts/core/scene-extras.mjs";
 import { canvasToWorld, canvasToCell, tokenCenter } from "../scripts/core/coords.mjs";
+import { SUN_DIR } from "../scripts/core/quality.mjs";
 import { resolveSceneStyle, LIBRARY } from "../scripts/core/library.mjs";
 import { createAssetTool, placements } from "../scripts/ui/assets.mjs";
+import { demoWalls, demoTokens, demoTiles, demoLights } from "../scripts/core/demo-scene.mjs";
 
 const params = new URLSearchParams(location.search);
-const [json, lang] = await Promise.all([
-  fetch("./sample-scene.json").then((r) => r.json()),
+// ?scene=demo: the demo scene the module ships, read by the code that builds it in Foundry
+const DEMO = params.get("scene") === "demo" ? "../assets/demo" : null;
+const [file, lang] = await Promise.all([
+  fetch(DEMO ? `${DEMO}/scene.json` : "./sample-scene.json").then((r) => r.json()),
   fetch("../lang/en.json").then((r) => r.json()),
 ]);
 const t = (k) => lang[k] ?? k;
+const numbered = (docs, prefix) => docs.map((d, i) => ({ _id: `${prefix}${i + 1}`, ...d }));
+const json = !DEMO ? file : {
+  ...file,
+  background: { src: `${DEMO}/map.webp` },
+  walls: numbered(demoWalls(file), "w"),
+  tokens: demoTokens(file, { dir: DEMO }).map((d, i) => ({ _id: file.tokens[i].key, ...d })),
+  tiles: numbered(demoTiles(file, { dir: DEMO }), "tile"),
+  lights: numbered(demoLights(file), "light"),
+};
 
 const model = modelFromJSON(json);
 const art = {
@@ -36,13 +50,16 @@ const art = {
   "gen:rug": () => drawRug(),
   "gen:roof": () => drawRoof(),
 };
-const groundArt = art["gen:dungeon"]();
-model.background.src = groundArt;
-for (const lv of model.levels) lv.background.src = lv.background.src === "gen:dungeon" ? groundArt : art[lv.background.src]?.() ?? null;
-for (const tile of model.tiles) tile.src = art[tile.src]?.() ?? null;
-for (const tok of model.tokens) {
-  tok.src = drawToken(tok);
-  if (tok.sheet) tok.sheet.src = drawSpriteSheet("#8e44ad");
+// The sample's pictures are drawn here; the demo scene comes with its own files.
+if (!DEMO) {
+  const groundArt = art["gen:dungeon"]();
+  model.background.src = groundArt;
+  for (const lv of model.levels) lv.background.src = lv.background.src === "gen:dungeon" ? groundArt : art[lv.background.src]?.() ?? null;
+  for (const tile of model.tiles) tile.src = art[tile.src]?.() ?? null;
+  for (const tok of model.tokens) {
+    tok.src = drawToken(tok);
+    if (tok.sheet) tok.sheet.src = drawSpriteSheet("#8e44ad");
+  }
 }
 
 const overlay = document.getElementById("f3d-overlay");
@@ -76,7 +93,7 @@ const view = new View3D(overlay.querySelector(".f3d-viewport"), {
   spriteFacing: params.get("sprites") ?? "camera",
 });
 // ?theme=<dungeon|tavern|castle|cave|village|mansion|scifi>  ?weather=<rain|snow|fog|leaves|...>
-const devTheme = params.get("theme");
+const devTheme = params.get("theme") ?? (DEMO ? file.theme : null);
 if (devTheme) {
   const st = resolveSceneStyle({ wallMode, wallTexture: "gen:brick", doorTexture: "", windowTexture: "", glassTexture: "" }, { theme: devTheme });
   Object.assign(view.options, { wallMode: st.wallMode, wallTexture: st.wallTexture, doorTexture: st.doorTexture, windowTexture: st.windowTexture, glassTexture: st.glassTexture });
@@ -270,6 +287,7 @@ interaction = createInteraction(view, {
   onBlocked: () => (document.getElementById("dev-status").textContent = "Out of range"),
   onMoveModeChange: (on) => hud.setMoveActive(on),
   onCycleWalls: () => hud.button("cutaway").click(),
+  onPing: (point) => view.overlays.ping(point.x, point.y),
   onStepToken: (id, cell) => {
     const r = computeRange(id);
     if (r && !r.reach.has(cell.row * model.grid.cols + cell.col)) return;
@@ -319,7 +337,15 @@ document.getElementById("dev-dark").addEventListener("click", () => {
   refreshVisibility();
 });
 
-window.__f3d = { view, model, hud, interaction, controlled, assets };
+/** Select one token (or none), the way a click on it does. */
+function select(id) {
+  controlled.clear();
+  if (id) controlled.add(id);
+  refreshVisibility();
+  interaction.refresh();
+}
+
+window.__f3d = { view, model, hud, interaction, controlled, assets, select, moveToken, toggleDoor };
 
 /* --- self test ------------------------------------------------------------------------------- */
 if (params.has("selftest")) {
@@ -930,6 +956,57 @@ async function runSelfTest() {
     refreshVisibility();
   }
 
+  // 8r. what the fog hides throws no shadow. A wall 9 squares tall stands in room B, so its shadow
+  //     reaches ground 3.5 squares away. Seen: that ground is darker. Never seen (the squares around
+  //     the wall are unexplored, the ground further on is in view): the ground is as bright as with
+  //     no wall at all. The brightness is read back from the picture just drawn.
+  {
+    const g = model.grid, gl = view.renderer.getContext();
+    const cutWas = view.cutMode, topWas = view.topDown;
+    const at = (col, row) => [g.sceneX + col * g.size, g.sceneY + row * g.size]; // canvas point of a place given in squares
+    const WX = 14.5, Z0 = 6.5, Z1 = 9.5, TALL = 9, REACH = 3.5; // the wall (in squares) and how far east the test point is
+    const sunX = -SUN_DIR.x / SUN_DIR.y, sunZ = -SUN_DIR.z / SUN_DIR.y; // where a shadow falls, per square of height
+    const spot = at(WX + REACH, (Z0 + Z1) / 2 + (REACH / sunX) * sunZ); // on the ground, in the middle of that shadow
+    const wall = { ...model.walls.find((w) => w.id === "w1"), id: "tmp-shadow", c: [...at(WX, Z0), ...at(WX, Z1)], height: TALL };
+    const seen = new Uint8Array(g.cols * g.rows).fill(FOG.VISIBLE);
+    const unseen = seen.slice();
+    for (let row = Math.floor(Z0) - 1; row <= Math.floor(Z1) + 1; row++) for (let col = Math.floor(WX) - 2; col <= Math.floor(WX) + 2; col++) unseen[row * g.cols + col] = FOG.UNSEEN;
+    view.setCutMode("up");
+    view.setLights(model.lights, 0);
+    view.setLightMap(null);
+    view.setTopDown(true);
+    view.resetCamera({ x: spot[0], y: spot[1] });
+    const luma = () => {
+      for (let i = 0; i < 40 && (i < 3 || !view.settled); i++) view._loop(view._last + 33);
+      const w = canvasToWorld(g, spot[0], spot[1]);
+      view.camera.updateMatrixWorld();
+      const p = new THREE.Vector3(w.x, 0, w.z).project(view.camera);
+      const px = new Uint8Array(5 * 5 * 4);
+      gl.readPixels(Math.round(((p.x + 1) / 2) * gl.drawingBufferWidth) - 2, Math.round(((p.y + 1) / 2) * gl.drawingBufferHeight) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let sum = 0;
+      for (let i = 0; i < px.length; i += 4) sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      return sum / 25;
+    };
+    view.setFog(seen);
+    const bare = luma(); // no wall yet
+    view.upsertWall(wall);
+    const shaded = luma(); // the wall is in view: its shadow lies on the spot
+    view.setFog(unseen);
+    const hidden = luma(); // the wall has never been seen
+    r.shadowLuma = [bare, shaded, hidden].map((v) => Math.round(v)).join(" / "); // no wall / wall seen / wall unseen
+    r.seenWallCastsShadow = shaded < bare - 8;
+    r.unseenWallCastsNoShadow = Math.abs(hidden - bare) < 3;
+    r.wallBatchesLeaveFogOutOfShadows = [...view.wallBatches.values()].every((b) => !!b.mesh.customDepthMaterial)
+      && view.walls.get("w15").mesh.customDepthMaterial !== view.walls.get("w4").mesh.customDepthMaterial === (view.walls.get("w15").mesh.material !== view.walls.get("w4").mesh.material);
+    view.removeWall("tmp-shadow");
+    view.setTopDown(topWas);
+    view.setCutMode(cutWas);
+    view.setLights(model.lights, model.darkness);
+    view.resetCamera();
+    refreshVisibility();
+    frames(3);
+  }
+
   // 8q. at rest: the view says when nothing is loading or moving any more (tests wait for it)
   {
     frames(60);
@@ -982,6 +1059,45 @@ async function runSelfTest() {
     fire("pointermove", to, 1);
     fire("pointerup", to, 0);
     r.dragDropMovesToken = cellOf().col === target.col && cellOf().row === target.row && !interaction.moveMode && view.controls.enabled === true;
+    await frames(40);
+  }
+
+  // 8s. ping: a press held still on the ground for half a second; a click, a press that moves and
+  //     a press on your own token (a drag) are not pings; the click that ends a ping does nothing
+  {
+    const cvs = view.renderer.domElement;
+    const fire = (type, pt, buttons) => cvs.dispatchEvent(new PointerEvent(type, { clientX: pt.x, clientY: pt.y, button: 0, buttons, bubbles: true, pointerId: 1 }));
+    const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const count = () => view.overlays.pings.length;
+    const heroCell = { col: Math.round((model.tokens.find((x) => x.id === "hero").x - model.grid.sceneX) / model.grid.size), row: Math.round((model.tokens.find((x) => x.id === "hero").y - model.grid.sceneY) / model.grid.size) };
+    const floor = { col: heroCell.col - 2, row: heroCell.row + 1 }; // open floor in room A
+    view.resetCamera({ x: model.grid.sceneX + (floor.col + 0.5) * model.grid.size, y: model.grid.sceneY + (floor.row + 0.5) * model.grid.size });
+    await frames(40);
+    const spot = cellScreen(floor.col, floor.row);
+    const n = count();
+    interaction.setMoveMode("hero");
+    fire("pointerdown", spot, 1);
+    await later(250);
+    r.pingNotBeforeHalfASecond = count() === n;
+    await later(350);
+    r.pingAfterHoldingStill = count() === n + 1;
+    fire("pointerup", spot, 0);
+    r.pingIsNotAClick = interaction.moveMode === "hero" && Math.round((model.tokens.find((x) => x.id === "hero").x - model.grid.sceneX) / model.grid.size) === heroCell.col;
+    interaction.setMoveMode(null);
+    fire("pointerdown", spot, 1);
+    await later(100);
+    fire("pointerup", spot, 0); // a click
+    fire("pointerdown", spot, 1);
+    fire("pointermove", { x: spot.x + 30, y: spot.y }, 1); // the camera is being dragged
+    await later(600);
+    fire("pointerup", { x: spot.x + 30, y: spot.y }, 0);
+    const onHero = screenOf(view.tokens.get("hero").group.position.clone().add(new THREE.Vector3(0, 0.1, 0)));
+    fire("pointerdown", onHero, 1); // your own token: that press is a drag
+    await later(600);
+    fire("pointerup", onHero, 0);
+    interaction.setMoveMode(null);
+    r.onlyAHeldPressPings = count() === n + 1;
+    view.resetCamera();
     await frames(40);
   }
 
@@ -1129,6 +1245,52 @@ async function runSelfTest() {
   r.exploredRemembered = view.fogStates[5 * g.cols + 15] === FOG.EXPLORED;
   setPlayerView(false);
   r.gmNoFog = view.fogUniforms.f3dFogOn.value === 0;
+
+  // 10. the browser takes the WebGL context away and gives it back (a driver reset, video memory
+  //     needed elsewhere): the view says so both times, drawing meanwhile does not throw, and the
+  //     same picture comes back by itself. Last, because it throws away everything on the card.
+  {
+    const gl = view.renderer.getContext();
+    // Resolves a moment after the event (the browser only allows the context back once every
+    // listener of "lost" has returned), or with false when it never comes.
+    const event = (name) => new Promise((ok) => {
+      const giveUp = setTimeout(() => ok(false), 5000);
+      canvas.addEventListener(name, () => (clearTimeout(giveUp), setTimeout(() => ok(true), 30)), { once: true });
+    });
+    // The picture as 24 numbers: the brightness of an 8 x 8 patch at each point of a 6 x 4 grid.
+    const picture = () => {
+      for (let i = 0; i < 40 && (i < 3 || !view.settled); i++) view._loop(view._last + 33);
+      const out = [], px = new Uint8Array(8 * 8 * 4);
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 6; col++) {
+          gl.readPixels(Math.round(((col + 0.5) / 6) * gl.drawingBufferWidth) - 4, Math.round(((row + 0.5) / 4) * gl.drawingBufferHeight) - 4, 8, 8, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          let sum = 0;
+          for (let i = 0; i < px.length; i += 4) sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+          out.push(sum / 64);
+        }
+      }
+      return out;
+    };
+    view.setAmbienceOptions({ lightFlicker: false, dust3d: false }); // nothing that moves between the two pictures
+    let lost = 0, back = 0;
+    view.onContextLost = () => lost++;
+    view.onContextRestored = () => back++;
+    const before = picture();
+    let ev = event("webglcontextlost");
+    view.renderer.forceContextLoss();
+    r.contextLossReported = (await ev) && view.contextLost === true && lost === 1 && back === 0;
+    frames(3);
+    r.drawsNothingWhileContextLost = gl.isContextLost();
+    ev = event("webglcontextrestored");
+    view.renderer.forceContextRestore();
+    r.contextRestoreReported = (await ev) && view.contextLost === false && lost === 1 && back === 1 && !gl.isContextLost();
+    const after = picture();
+    const delta = Math.max(...before.map((v, i) => Math.abs(v - after[i])));
+    r.pictureAfterContextLoss = `largest change ${delta.toFixed(1)} of 255, brightness ${Math.round(Math.min(...before))} to ${Math.round(Math.max(...before))}`;
+    r.pictureBackAfterContextLoss = delta < 4 && Math.max(...before) - Math.min(...before) > 25;
+    view.onContextLost = view.onContextRestored = null;
+    view.setAmbienceOptions({ lightFlicker: true, dust3d: true });
+  }
   return r;
 }
 

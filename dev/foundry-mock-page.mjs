@@ -201,7 +201,119 @@ async function run() {
   game.keybindings.registry["foundry-3d-view.toggle"].onDown();
   for (let i = 0; i < 50 && !api().isOpen; i++) await wait(50);
   r.keybindingOpens = api().isOpen;
+
+  // The welcome card offers the demo scene, and the toolbar can call the players in: GM only
+  for (let i = 0; i < 80 && !findController().interaction; i++) await wait(50); // the toolbar is built once the scene is loaded
+  r.demoOfferedToGmOnly = !!document.querySelector("#f3d-overlay .f3d-welcome-demo") === isGM && !!document.querySelector("#f3d-overlay .f3d-welcome-ok");
+  r.playersButtonForGmOnly = !!document.querySelector('.f3d-hud [data-key="players"]') === isGM;
+  r.apiHasNewCalls = ["createDemoScene", "openForPlayers", "copyDiagnostics"].every((k) => typeof api()[k] === "function");
+
+  // Press and hold on the ground: Foundry's ping at that point; a click or a drag is not a ping
+  {
+    const v = findView(), cv = v.renderer.domElement, g = v.grid, cell = { col: 4, row: 6 };
+    const centre = { x: g.sceneX + (cell.col + 0.5) * g.size, y: g.sceneY + (cell.row + 0.5) * g.size };
+    cv.setPointerCapture = cv.releasePointerCapture = () => {}; // synthetic events have no real pointer
+    v.resetCamera(centre);
+    for (let i = 0; i < 40 && (i < 4 || !v.settled); i++) await wait(50);
+    v.camera.updateMatrixWorld();
+    const p = v._cellWorld(cell.col, cell.row, 0).project(v.camera), box = cv.getBoundingClientRect();
+    const at = { x: box.left + ((p.x + 1) / 2) * box.width, y: box.top + ((1 - p.y) / 2) * box.height };
+    const fire = (type, pt, buttons = 0) => cv.dispatchEvent(new PointerEvent(type, {
+      clientX: pt.x, clientY: pt.y, button: 0, buttons, pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true,
+    }));
+    const n = env.pings.length;
+    fire("pointerdown", at, 1);
+    await wait(300);
+    r.pingWaitsHalfASecond = env.pings.length === n;
+    await wait(350);
+    fire("pointerup", at);
+    const ping = env.pings[n];
+    r.holdOnGroundPings = env.pings.length === n + 1 && Math.abs(ping.x - centre.x) < g.size / 2 && Math.abs(ping.y - centre.y) < g.size / 2;
+    fire("pointerdown", at, 1);
+    await wait(100);
+    fire("pointerup", at); // a click
+    const away = { x: at.x + 40, y: at.y };
+    fire("pointerdown", at, 1);
+    fire("pointermove", away, 1); // a drag (the camera)
+    await wait(650);
+    fire("pointerup", away);
+    r.clickAndDragDoNotPing = env.pings.length === n + 1;
+  }
+
+  // Diagnostics for a bug report: on the clipboard, without names or file paths
+  {
+    const text = await api().copyDiagnostics();
+    r.diagnosticsCopied = env.clipboard.text === text && text.includes("**Module:** foundry-3d-view") && text.includes("**System:** mock-system 1.0")
+      && text.includes("**3D view:** open") && /\*\*Graphics:\*\* (?!unknown)/.test(text) && text.includes("quality=high");
+    r.diagnosticsKeepPrivate = !text.includes(canvas.scene.name) && !text.includes("textures/") && !text.includes(game.user.name) && text.includes("wallTexture=(custom)");
+  }
+
+  // The WebGL context is lost and given back: a warning and a note with a way out, then both go.
+  // Lost again, the note's button reopens the view on a new canvas.
+  {
+    const lostView = findView(), cv = lostView.renderer.domElement, n = env.notes.length;
+    // a moment after the event (the context may only come back once every listener of "lost" has
+    // returned), or false when it never comes
+    const event = (name) => new Promise((ok) => {
+      const giveUp = setTimeout(() => ok(false), 5000);
+      cv.addEventListener(name, () => (clearTimeout(giveUp), setTimeout(() => ok(true), 30)), { once: true });
+    });
+    const said = (kind) => env.notes.slice(n).filter(([k]) => k === kind).length;
+    let ev = event("webglcontextlost");
+    lostView.renderer.forceContextLoss();
+    await ev;
+    const note = document.querySelector("#f3d-overlay .f3d-context-lost");
+    r.contextLostWarns = lostView.contextLost && !!note?.querySelector("button") && note.textContent.length > 40 && said("warn") === 1;
+    ev = event("webglcontextrestored");
+    lostView.renderer.forceContextRestore();
+    await ev;
+    r.contextRestoredClearsNote = !lostView.contextLost && !document.querySelector(".f3d-context-lost") && said("info") === 1;
+    ev = event("webglcontextlost");
+    lostView.renderer.forceContextLoss();
+    await ev;
+    document.querySelector(".f3d-context-lost button").click();
+    for (let i = 0; i < 80 && (findView() === lostView || !findView()?.settled); i++) await wait(50);
+    r.contextNoteReopens = api().isOpen && findView() !== lostView && !findView().contextLost && !document.querySelector(".f3d-context-lost")
+      && document.querySelectorAll("#f3d-overlay").length === 1;
+  }
   api().close();
+
+  // "Open for players". A scene marked for it opens the view for a player, not for the GM, and
+  // only on arriving: the same scene drawn again leaves a closed view closed.
+  {
+    const SOCKET = "module.foundry-3d-view";
+    const opened = async () => {
+      for (let i = 0; i < 40 && !api().isOpen; i++) await wait(50);
+      await wait(300);
+      return api().isOpen;
+    };
+    await canvas.scene.update({ flags: { "foundry-3d-view": { autoOpen: true } } });
+    r.sceneMarkOpensForPlayersOnly = (await opened()) === !isGM;
+    api().close();
+    Hooks.callAll("canvasReady", canvas);
+    await wait(400);
+    r.redrawDoesNotReopen = !api().isOpen;
+    // The GM's button sends one message; a player has no such power.
+    const sent = env.socket.sent.length;
+    const players = api().openForPlayers();
+    r.gmButtonAsksThePlayersHere = isGM
+      ? players === 1 && env.socket.sent.length === sent + 1 && env.socket.sent[sent][0] === SOCKET && env.socket.sent[sent][1].sceneId === canvas.scene.id
+      : players === 0 && env.socket.sent.length === sent;
+    // A GM's message opens the view of a player on that scene; the player can refuse; a player cannot ask.
+    const ask = { action: "open", sceneId: canvas.scene.id, userId: "gm2" };
+    const notes = env.notes.length;
+    env.socket.receive(SOCKET, ask);
+    r.gmRequestOpensForPlayersOnly = (await opened()) === !isGM && env.notes.slice(notes).some(([, text]) => text.includes("Second GM")) === !isGM;
+    api().close();
+    env.socket.receive(SOCKET, { ...ask, sceneId: "other" });
+    env.socket.receive(SOCKET, { ...ask, userId: "p1" });
+    await game.settings.set("foundry-3d-view", "autoOpen", false);
+    env.socket.receive(SOCKET, ask);
+    await wait(500);
+    r.requestIgnoredWhenNotMeantOrRefused = !api().isOpen;
+    await game.settings.set("foundry-3d-view", "autoOpen", true);
+    await canvas.scene.update({ flags: { "foundry-3d-view": { autoOpen: false } } });
+  }
   r.warnings = JSON.stringify(env.notes);
   return r;
 }

@@ -20,6 +20,8 @@ import { createAssetTool } from "../ui/assets.mjs";
 import { EffectsBridge } from "./effects-bridge.mjs";
 import { FoundryLightSampler } from "./light-sampler.mjs";
 import { openSettingsMenu } from "./settings-menu.mjs";
+import { createDemoScene } from "./demo-scene.mjs";
+import { openForPlayers } from "./open-for-players.mjs";
 import { lowerQuality } from "../core/quality.mjs";
 import {
   t, ambienceSettings, wallStyle, isSupportedGrid, currentDarkness, resolveSrc, confirmDialog, STYLE_OPTION_KEYS,
@@ -107,6 +109,8 @@ export class Tactics3DController {
       tokenBaseHeight: game.settings.get(MODULE_ID, "tokenBaseHeight"),
       resolveSrc,
     });
+    this.view.onContextLost = () => this._onContextLost();
+    this.view.onContextRestored = () => this._onContextRestored();
     await this._loadScene();
     if (this.overlay !== overlay) return; // closed while loading
     this._buildHud();
@@ -171,6 +175,8 @@ export class Tactics3DController {
       onToggleAssets: game.user.isGM ? () => this.assets?.toggle() : undefined,
       showWelcome: !game.settings.get(MODULE_ID, "seenWelcome"),
       onWelcomeDone: () => game.settings.set(MODULE_ID, "seenWelcome", true),
+      onCreateDemo: game.user.isGM ? () => createDemoScene() : undefined,
+      onOpenForPlayers: game.user.isGM ? () => openForPlayers() : undefined,
       onOpenSettings: () => openSettingsMenu(),
       onToggleMove: () => this.interaction?.toggleMoveMode(),
       confirm: (msg) => confirmDialog(msg),
@@ -203,6 +209,7 @@ export class Tactics3DController {
       computeRange: (id) => this._computeRange(id),
       canMoveAnywhere: () => game.user.isGM,
       onBlocked: () => ui.notifications.warn(t("F3D.Notify.OutOfRange")),
+      onPing: (point) => this._ping(point),
     });
   }
 
@@ -305,7 +312,7 @@ export class Tactics3DController {
     this.hud?.destroy();
     this.view?.dispose();
     this.overlay?.remove();
-    this.view = this.hud = this.overlay = this.interaction = this.model = null;
+    this.view = this.hud = this.overlay = this.interaction = this.model = this._contextNote = null;
     ui.controls?.render?.();
   }
 
@@ -320,6 +327,46 @@ export class Tactics3DController {
     if (!next) return;
     this._fpsHinted = true;
     ui.notifications.info(game.i18n.format("F3D.Notify.LowFps", { fps: Math.round(fps), quality: t(`F3D.Settings.Quality.${next}`) }));
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Graphics context                                                                         */
+  /* ---------------------------------------------------------------------------------------- */
+
+  /**
+   * The browser took the WebGL context away (a driver reset, video memory needed elsewhere, a
+   * laptop waking up): nothing can be drawn until it gives it back. Say so over the empty picture
+   * and offer to reopen the view, the way out when the browser never restores the context.
+   */
+  _onContextLost() {
+    if (!this.overlay || this._contextNote) return;
+    ui.notifications.warn(t("F3D.Context.Lost"));
+    const note = document.createElement("div");
+    note.className = "f3d-context-lost";
+    note.setAttribute("role", "alert");
+    const text = document.createElement("p");
+    text.textContent = t("F3D.Context.Lost");
+    const again = document.createElement("button");
+    again.type = "button";
+    again.textContent = t("F3D.Context.Reopen");
+    again.addEventListener("click", () => this.reopen());
+    note.append(text, again);
+    this.overlay.appendChild(note);
+    this._contextNote = note;
+  }
+
+  /** The context is back: three.js builds its side again and the scene draws itself; drop the note. */
+  _onContextRestored() {
+    if (!this._contextNote) return;
+    this._contextNote.remove();
+    this._contextNote = null;
+    ui.notifications.info(t("F3D.Context.Restored"));
+  }
+
+  /** Close and open again: a new canvas with a new WebGL context. */
+  async reopen() {
+    this.close();
+    await this.open();
   }
 
   /* ---------------------------------------------------------------------------------------- */

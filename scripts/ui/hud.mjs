@@ -25,6 +25,8 @@ const BRUSHES = [1, 3, 5];
  * @param {()=>boolean} [o.onToggleAssets]  GM asset panel (returns whether it is open now)
  * @param {boolean} [o.showWelcome]         first time: show the welcome card
  * @param {()=>void} [o.onWelcomeDone]
+ * @param {()=>void} [o.onCreateDemo]       GM: the welcome card offers the demo scene
+ * @param {()=>void} [o.onOpenForPlayers]   GM: button that opens the 3D view for the players here
  * @param {()=>void} [o.onOpenSettings]     gear button: the "Configure 3D View" window
  * @param {()=>void} [o.onToggleMove]   toolbar Move button (move mode for the selected token)
  * @param {()=>void} [o.onClose]
@@ -167,7 +169,7 @@ export function createHud(root, o) {
   let helpPanel = null;
   const SHORTCUTS = [
     ["Q / E", "rotate"], ["C", "walls"], ["M", "move"], ["W A S D / ← ↑ → ↓", "step"], ["Enter", "confirm"], ["Esc", "cancel"], ["F3D.Help.DragTokenKey", "dragToken"],
-    ["T", "target"], ["F3D.Help.RightClick", "hud"], ["F3D.Help.Drag", "pan"], ["F3D.Help.Wheel", "zoom"], ["Shift + V", "toggle"],
+    ["T", "target"], ["F3D.Help.HoldKey", "ping"], ["F3D.Help.RightClick", "hud"], ["F3D.Help.Drag", "pan"], ["F3D.Help.Wheel", "zoom"], ["Shift + V", "toggle"],
     ...(o.isGM ? [["R · + / − · Delete", "assets"]] : []),
   ];
   const keyLabel = (k) => (k.startsWith("F3D.") ? t(k) : k);
@@ -189,11 +191,18 @@ export function createHud(root, o) {
     welcome.innerHTML = `
       <header><strong>${t("F3D.Welcome.Title")}</strong></header>
       <ol>${[1, 2, 3, 4, 5].map((i) => `<li>${t(`F3D.Welcome.Tip${i}`)}</li>`).join("")}</ol>
-      <footer><button type="button" class="f3d-welcome-ok">${t("F3D.Welcome.Ok")}</button></footer>`;
-    welcome.querySelector(".f3d-welcome-ok").addEventListener("click", () => {
-      welcome.remove();
+      ${o.onCreateDemo ? `<p class="f3d-welcome-demo-hint">${t("F3D.Welcome.Demo")}</p>` : ""}
+      <footer>${o.onCreateDemo ? `<button type="button" class="f3d-welcome-demo">${t("F3D.Demo.Button")}</button>` : ""}<button type="button" class="f3d-welcome-ok">${t("F3D.Welcome.Ok")}</button></footer>`;
+    const done = () => {
+      welcome?.remove();
       welcome = null;
       o.onWelcomeDone?.();
+    };
+    welcome.querySelector(".f3d-welcome-ok").addEventListener("click", done);
+    // The demo scene: the card has done its job, and the scene it makes opens in this view.
+    welcome.querySelector(".f3d-welcome-demo")?.addEventListener("click", () => {
+      done();
+      o.onCreateDemo();
     });
     root.appendChild(welcome);
   }
@@ -211,6 +220,11 @@ export function createHud(root, o) {
     });
     gmBtn.dataset.key = "gm";
     gmGroup.append(gmBtn);
+    if (o.onOpenForPlayers) {
+      const playersBtn = button("fa-solid fa-users", t("F3D.HUD.OpenForPlayers"), () => o.onOpenForPlayers());
+      playersBtn.dataset.key = "players";
+      gmGroup.append(playersBtn);
+    }
     bar.appendChild(gmGroup);
     paintGroup = el("div", "f3d-group f3d-paint f3d-gm");
     paintGroup.dataset.label = t("F3D.HUD.Group.Build");
