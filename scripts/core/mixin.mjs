@@ -1,7 +1,8 @@
 /**
- * The 3D view (render/view3d.mjs) is one class written in several files: walls, tokens, terrain
- * and lighting each live in their own module as a class holding only methods. `mixin` copies those
- * methods (and getters) onto the view class, so everywhere else there is a single View3D.
+ * One class written in several files. The 3D view (render/view3d.mjs) and the Foundry controller
+ * (foundry/controller.mjs) are big, so their methods are grouped into parts: each part is a class
+ * holding only methods, in its own module. `mixin` copies those methods (and getters) onto the main
+ * class, so everywhere else there is a single View3D and a single controller.
  */
 export function mixin(target, ...parts) {
   for (const part of parts) {

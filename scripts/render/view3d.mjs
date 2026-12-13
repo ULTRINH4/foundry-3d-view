@@ -20,7 +20,7 @@ import { FOG_VERTEX_PARS, FOG_FRAGMENT_PARS } from "./shaders.mjs";
 import { qualityPreset, normalizeQuality, effectivePixelRatio, createFpsMonitor } from "../core/quality.mjs";
 import { SPRITE_FACING, tokenFacingYaw, directionRow, animationColumn, sheetCellUV, snapTacticsYaw } from "../core/sprites.mjs";
 import { isOverheadTile, tilePlacement, tileContainsPoint, levelFloorY } from "../core/scene-extras.mjs";
-import { mixin } from "./view-mixin.mjs";
+import { mixin } from "../core/mixin.mjs";
 import { WallsPart } from "./view-walls.mjs";
 import { TokensPart } from "./view-tokens.mjs";
 import { TerrainPart } from "./view-terrain.mjs";

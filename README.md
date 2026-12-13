@@ -267,11 +267,14 @@ The install and update path was tested against a real Foundry v13 server. It ins
 ```
 module.json
 scripts/main.mjs               settings, keybinding, scene control, API
-scripts/foundry/controller.mjs overlay, hooks, fog/visibility, 3D actions (Foundry-only code lives here)
+scripts/foundry/controller.mjs overlay, scene loading, Foundry hooks (Foundry-only code lives in scripts/foundry)
+scripts/foundry/controller-actions.mjs, controller-play.mjs, controller-vision.mjs
+                               parts of the same controller class (what a click does; spell areas, targets, labels,
+                               pings and combat; lights, visibility and fog), with controller-helpers.mjs
 scripts/render/view3d.mjs      three.js renderer (knows nothing about Foundry): scene loading, camera, picking, the frame loop
 scripts/render/view-walls.mjs, view-tokens.mjs, view-terrain.mjs, view-lighting.mjs
                                parts of the same View3D class (walls and doors, tokens, the ground, light and shadows),
-                               added to it by view-mixin.mjs
+                               added to it by core/mixin.mjs
 scripts/render/cutaway-view.mjs  which walls the cutaway lowers each frame (pure parts in core/cutaway.mjs)
 assets/textures/               the library pictures (WebP)
 scripts/render/shaders.mjs     GLSL snippets (fog, sampled lighting, wall UV modes)

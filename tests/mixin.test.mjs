@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { mixin } from "../scripts/render/view-mixin.mjs";
+import { mixin } from "../scripts/core/mixin.mjs";
 
-describe("view parts (one class written in several files)", () => {
+describe("one class written in several files (view and controller parts)", () => {
   it("copies methods and getters onto the class, bound to the instance", () => {
     class View {
       constructor() {

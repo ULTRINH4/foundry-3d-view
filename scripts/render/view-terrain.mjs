@@ -3,7 +3,7 @@
  * of upper levels, which levels are shown, and the floor texture of scenes without a map.
  *
  * A part of View3D (render/view3d.mjs): the view is one class written in several files, and these
- * methods are copied onto it (see render/view-mixin.mjs). `this` is the view.
+ * methods are copied onto it (see core/mixin.mjs). `this` is the view.
  */
 import * as THREE from "../../vendor/three/three.module.js";
 import { canvasToWorld, unitsToWorldY } from "../core/coords.mjs";
