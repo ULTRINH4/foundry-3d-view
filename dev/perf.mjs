@@ -2,12 +2,20 @@
  * Performance check on a big generated scene: 120x120 squares, a few thousand wall segments
  * (a grid of rooms), 150 tokens, random terrain. Reports load time, draw calls, frame time and
  * the cost of a fog update. ?selftest=1 writes the numbers into <body data-selftest>.
- * Note: headless runs use SwiftShader (CPU), so absolute frame times are far worse than a GPU.
+ * The numbers depend on what the page draws with (reported as `drawnWith`): a graphics card, or
+ * software drawing (F3D_GL=software in the tools), which is far slower.
  */
 import { View3D } from "../scripts/render/view3d.mjs";
 import { modelFromJSON } from "../scripts/core/scene-model.mjs";
 import { losVisibilityTest, visibleCells } from "../scripts/core/vision.mjs";
 import { rng, drawToken } from "./art.mjs";
+
+/** What the page draws with: the graphics card's name, or the software rasterizer. */
+function glName(renderer) {
+  const gl = renderer.getContext();
+  const ext = gl.getExtension("WEBGL_debug_renderer_info");
+  return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "unknown";
+}
 
 const N = 120;
 const size = 100;
@@ -85,11 +93,12 @@ const r = {
   loadMs: Math.round(loadMs),
   drawCalls: calls,
   drawCallsWithShadows: callsWithShadows,
-  frameMsSwiftShader: Math.round(frameMs * 10) / 10,
+  frameMs: Math.round(frameMs * 10) / 10,
+  drawnWith: glName(view.renderer),
   fogUpdateMs: Math.round(fogMs),
   heightEditMs: Math.round(rebuildMs),
   visibleCells: vis.reduce((a, b) => a + b, 0),
-  // Thresholds are generous on purpose: SwiftShader is a CPU rasterizer.
+  // Thresholds are generous on purpose: the page may be drawing in software (a CPU rasterizer).
   loadsUnder15s: loadMs < 15000,
   // Plain walls are one instanced draw; doors (800 here) and tokens stay separate meshes.
   wallsBatched: calls < model.walls.length / 2,

@@ -1,26 +1,19 @@
-// Renders the dev page headless (Edge or Chrome, SwiftShader WebGL) and saves screenshots to
-// dev/screenshots/. Usage: npm run screenshot   (set BROWSER=path/to/chrome.exe to override)
+// Renders the dev page headless (Edge or Chrome) and saves screenshots to dev/screenshots/.
+// Usage: npm run screenshot   (BROWSER=path/to/chrome.exe to pick the browser, F3D_GL=software to
+// draw without the graphics card, see tools/browser.mjs)
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startServer } from "./serve.mjs";
+import { findBrowser, glArgs } from "./browser.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "dev", "screenshots");
 mkdirSync(outDir, { recursive: true });
 
-const candidates = [
-  process.env.BROWSER,
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-].filter(Boolean);
-const browser = candidates.find((p) => existsSync(p));
-if (!browser) throw new Error("No Chrome/Edge found; set BROWSER=/path/to/browser");
+const browser = findBrowser();
 
 const port = 8174;
 const server = await startServer(port);
@@ -43,16 +36,15 @@ const shots = [
   ["foundry-mock-gm.png", "foundry-mock.html?open=1"],
   ["foundry-mock-player.png", "foundry-mock.html?open=1&gm=0"],
 ];
-// Headless Edge/Chrome sometimes hangs on a page (SwiftShader draws about a frame a second), so each
-// shot gets a few tries; one that never works is reported at the end instead of stopping the rest.
+// Headless Edge/Chrome sometimes hangs on a page (more so when it draws in software), so each shot
+// gets a few tries; one that never works is reported at the end instead of stopping the rest.
 const run = promisify(execFile);
 const failed = [];
 try {
   for (const [name, query] of shots) {
     const args = [
       "--headless=new",
-      "--use-angle=swiftshader",
-      "--enable-unsafe-swiftshader",
+      ...glArgs(),
       "--hide-scrollbars",
       "--window-size=1400,850",
       "--virtual-time-budget=6000",

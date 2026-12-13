@@ -1,22 +1,15 @@
-// Browser smoke tests (headless Edge/Chrome, real WebGL via SwiftShader):
+// Browser smoke tests (headless Edge/Chrome, real WebGL: the graphics card, or software drawing
+// with F3D_GL=software, see tools/browser.mjs):
 //  - dev/?selftest=1                    renderer + toolbar + pointer interaction on the sample scene
 //  - dev/foundry-mock.html?selftest=1   the real module (main.mjs + controller) against fake Foundry
 //                                       globals, as GM, as a player, and with v14-like levels
 // Usage: npm run selftest   (set BROWSER=path/to/chrome.exe to override)
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync } from "node:fs";
 import { startServer } from "./serve.mjs";
+import { findBrowser, glArgs } from "./browser.mjs";
 
-const browser = [
-  process.env.BROWSER,
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-].filter(Boolean).find((p) => existsSync(p));
-if (!browser) throw new Error("No Chrome/Edge found; set BROWSER=/path/to/browser");
+const browser = findBrowser();
 
 const pages = process.argv.slice(2).length ? process.argv.slice(2) : [
   "dev/?selftest=1",
@@ -33,7 +26,7 @@ try {
   for (const page of pages) {
     console.log(`\n== ${page}`);
     const { stdout, stderr } = await promisify(execFile)(browser, [
-      "--headless=new", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-logging=stderr",
+      "--headless=new", ...glArgs(), "--enable-logging=stderr",
       "--window-size=1400,850", "--virtual-time-budget=30000", "--dump-dom",
       `http://127.0.0.1:${port}/${page}`,
     ], { timeout: 300000, maxBuffer: 1e8 });

@@ -5,14 +5,17 @@
 //      (symlinked into Data/modules/foundry-3d-view). Example (Windows, portable build):
 //        node <Foundry>/App/resources/app/main.mjs --dataPath=<testdata> --port=30013 --noupnp --noupdate
 //   2. FOUNDRY_URL=http://localhost:30013 FOUNDRY_SYSTEM=<systemId> npm run e2e
+//      The pages draw on the graphics card (a full run takes a few minutes). F3D_GL=software draws
+//      in software instead: the same on every machine, but about half an hour (tools/browser.mjs).
 //
 // The script creates (or reuses) a world "f3d-test", enables the module, builds the sample dungeon as
 // a real scene (walls, doors, actors + tokens, lights, tiles, heights), then tests the 3D view as the
 // GM and as a player in a second browser session, with real mouse and keyboard input.
 import { chromium } from "playwright-core";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findBrowser, glArgs } from "./browser.mjs";
 
 const URL = process.env.FOUNDRY_URL ?? "http://localhost:30013";
 const WORLD = process.env.FOUNDRY_WORLD ?? "f3d-test";
@@ -20,13 +23,7 @@ const SYSTEM = process.env.FOUNDRY_SYSTEM ?? "ordemparanormal";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const shots = join(root, "dev", "screenshots");
 mkdirSync(shots, { recursive: true });
-const browserPath = [
-  process.env.BROWSER,
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-].filter(Boolean).find((p) => existsSync(p));
+const browserPath = findBrowser();
 
 let GEN = "v13"; // set from game.release once connected; screenshots are named per version
 const results = [];
@@ -42,9 +39,10 @@ const noFrames = new Map(); // page -> times in a row it drew nothing while we w
 const view3dFrame = () => globalThis.game?.modules?.get?.("foundry-3d-view")?.api?._controller?.view?.frame ?? null;
 /**
  * Wait at least `min` ms, then until every open 3D view has drawn a frame and is at rest (textures
- * in, camera, tokens, doors and walls stopped: View3D#settled). The headless browser draws about a
- * frame a second, so a fixed pause is either too short (a false failure) or wasteful; this waits
- * for what the next check actually depends on.
+ * in, camera, tokens, doors and walls stopped: View3D#settled). How fast a page draws depends on
+ * the machine (hundreds of frames a second on a graphics card, about one in software), so a fixed
+ * pause is either too short (a false failure) or wasteful; this waits for what the next check
+ * actually depends on.
  */
 async function atRest(min = 300, max = 20000) {
   await sleep(min);
@@ -72,7 +70,7 @@ async function atRest(min = 300, max = 20000) {
 const browser = await chromium.launch({
   executablePath: browserPath,
   headless: true,
-  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"],
+  args: [...glArgs(), "--autoplay-policy=no-user-gesture-required"],
 });
 
 const moduleDeprecations = [];
@@ -965,7 +963,7 @@ const models = await gm.evaluate(async (files) => {
     { x: dim.sceneX + 1200, y: dim.sceneY + 100, width: 100, height: 100, flags: { "foundry-3d-view": { modelFile: files.find((f) => f.endsWith("crate.glb")) } } },
   ]);
   const v = game.modules.get("foundry-3d-view").api._controller.view;
-  // Custom models load asynchronously: wait for them (up to ~10 s on a slow headless machine).
+  // Custom models load asynchronously: wait for them (up to ~10 s when the page draws in software).
   for (let i = 0; i < 40 && !(v.tiles.get(custom.id)?.mesh && v.tiles.get(builtin.id)?.mesh); i++) await new Promise((ok) => setTimeout(ok, 250));
   const a = v.tiles.get(builtin.id), b = v.tiles.get(custom.id);
   const meshes = (e) => { let n = 0; e?.mesh?.traverse((o) => o.isMesh && n++); return n; };
@@ -1095,7 +1093,7 @@ check("floor texture follows the scene style; a map still wins", look.floorOptio
     return { x: doc.x, y: doc.y, target: best };
   }, ids.tokens.hero);
   await atRest(1500);
-  // the headless page draws about one frame a second: wait until the camera stops, and press again
+  // a page drawing in software shows about one frame a second: wait until the camera stops, and press again
   // if the press missed the token (the camera stays enabled when no drag was armed)
   let from = null, to = null, armed = false;
   for (let attempt = 0; attempt < 4 && !armed && plan.target; attempt++) {

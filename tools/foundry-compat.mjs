@@ -4,16 +4,16 @@
 //   FOUNDRY_URL=http://localhost:30015 node tools/foundry-compat.mjs
 // Modules found in the data folder are enabled for the test world; missing ones are skipped.
 import { chromium } from "playwright-core";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findBrowser, glArgs } from "./browser.mjs";
 
 const URL = process.env.FOUNDRY_URL ?? "http://localhost:30015";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const shots = join(root, "dev", "screenshots");
 mkdirSync(shots, { recursive: true });
-const browserPath = [process.env.BROWSER, "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/google-chrome"]
-  .filter(Boolean).find((p) => existsSync(p));
+const browserPath = findBrowser();
 const WANTED = ["sequencer", "combat-tracker-dock", "socketlib", "lib-wrapper", "token-action-hud-core", "token-action-hud-coc7"];
 
 const results = [];
@@ -23,7 +23,7 @@ const check = (name, ok, info = "") => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const browser = await chromium.launch({ executablePath: browserPath, headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"] });
+const browser = await chromium.launch({ executablePath: browserPath, headless: true, args: [...glArgs(), "--autoplay-policy=no-user-gesture-required"] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
