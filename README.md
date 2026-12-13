@@ -117,7 +117,7 @@ Then restart Foundry, enable **Foundry 3D View** in *Manage Modules*, open a sce
 
 ## How it was tested
 
-**Real Foundry: `npm run e2e` passes on v14 build 371 (160 checks, CoC7 system), including native levels, wall kinds, half walls, the bulk wall tool, 3D models, the drag ruler, shadows, the demo scene, opening the view for the players and pinging from 3D. `tools/foundry-compat.mjs` adds 12 compatibility checks, all passing on v14. v13 (build 351, Ordem Paranormal system) has not been run since the 0.14 release.**
+**Real Foundry: `npm run e2e` passes on v14 build 371 (170 checks, CoC7 system), including native levels, wall kinds, half walls, the bulk wall tool, 3D models, the drag ruler, shadows, the demo scene, opening the view for the players and pinging from 3D. `tools/foundry-compat.mjs` adds 12 compatibility checks, all passing on v14. v13 (build 351, Ordem Paranormal system) has not been run since the 0.14 release.**
 The script `tools/foundry-e2e.mjs` drives a real Foundry server through headless Edge (playwright-core), using real mouse and keyboard input. The browser draws on the machine's graphics card (an NVIDIA RTX 4060 here: the whole run takes about 4 minutes). `F3D_GL=software` makes every tool draw in software (SwiftShader) instead: the same on any machine, and about seven times slower for this run. Between steps it waits until the 3D view is at rest (textures loaded, camera and tokens stopped, doors and walls done moving) instead of sleeping for a fixed time. It runs in a throwaway data folder, never in your own worlds. It:
 - creates a world;
 - enables the module (and the system's required modules);
