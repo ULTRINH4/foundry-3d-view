@@ -163,6 +163,25 @@ const ui1 = await page.evaluate(() => {
   return { tracker: onTop(tracker), dock: onTop(dock), tah: tah ? onTop(tah) : "absent" };
 });
 check("combat tracker (sidebar) visible above the 3D view", ui1.tracker === true, JSON.stringify(ui1));
+// The 3D toolbar makes room: above the hotbar, clear of the open sidebar and of the chat column beside it
+const bar1 = await page.evaluate(() => {
+  const box = (e) => {
+    const r = e?.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 ? { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) } : null;
+  };
+  const overlaps = (a, b) => !!a && !!b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const bar = box(document.querySelector(".f3d-hud .f3d-bar"));
+  const around = {
+    hotbar: box(document.querySelector("#hotbar")), sidebar: box(document.querySelector("#sidebar-content")), tabs: box(document.querySelector("#sidebar-tabs > menu")),
+    players: box(document.querySelector("#players-active")), chat: box(document.querySelector("#chat-notifications .chat-input")),
+  };
+  return {
+    bar, around, covers: Object.keys(around).filter((k) => overlaps(bar, around[k])),
+    move: !!document.querySelector('.f3d-btn[data-key="move"]')?.offsetParent, close: !!document.querySelector(".f3d-btn.f3d-close")?.offsetParent,
+    folded: [...document.querySelectorAll(".f3d-hud .f3d-more > .f3d-set")].map((s) => s.dataset.set).join(" "),
+  };
+});
+check("3D toolbar keeps clear of the hotbar, the open sidebar and the chat input (Move and Close stay in reach)", !!bar1.bar && !!bar1.around.sidebar && bar1.covers.length === 0 && bar1.move && bar1.close, JSON.stringify(bar1));
 if (active.includes("combat-tracker-dock")) check("Carousel Combat Tracker dock visible above the 3D view", ui1.dock === true, String(ui1.dock));
 if (ui1.tah !== "absent") check("Token Action HUD visible above the 3D view", ui1.tah === true, String(ui1.tah));
 await page.screenshot({ path: join(shots, `foundry-real-v${gen}-combat.png`) });

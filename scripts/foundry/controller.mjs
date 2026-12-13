@@ -22,6 +22,7 @@ import { FoundryLightSampler } from "./light-sampler.mjs";
 import { openSettingsMenu } from "./settings-menu.mjs";
 import { createDemoScene } from "./demo-scene.mjs";
 import { openForPlayers } from "./open-for-players.mjs";
+import { interfaceBoxes, interfaceIsLight, interfaceSignature } from "./interface.mjs";
 import { lowerQuality } from "../core/quality.mjs";
 import {
   t, ambienceSettings, wallStyle, isSupportedGrid, currentDarkness, resolveSrc, confirmDialog, STYLE_OPTION_KEYS,
@@ -82,6 +83,7 @@ export class Tactics3DController {
     const overlay = document.createElement("div");
     overlay.id = "f3d-overlay";
     if (game.settings.get(MODULE_ID, "windowed")) overlay.classList.add("f3d-windowed");
+    overlay.classList.toggle("f3d-light", interfaceIsLight());
     const viewport = document.createElement("div");
     viewport.className = "f3d-viewport";
     overlay.appendChild(viewport);
@@ -122,6 +124,7 @@ export class Tactics3DController {
       if (hud?.rendered && hud.object) this._positionTokenHUD(hud);
       // the toolbar steps aside while Foundry's Token HUD is open over the view
       this.overlay?.classList.toggle("f3d-yield", !!(hud?.rendered && hud.object));
+      this._followInterface();
     }, 100);
     this._visTimer = setInterval(() => {
       this.syncVisibility();
@@ -160,13 +163,12 @@ export class Tactics3DController {
         cutMode: game.settings.get(MODULE_ID, "cutMode"),
         showRoofs: game.settings.get(MODULE_ID, "showRoofs"),
         cameraMode: game.settings.get(MODULE_ID, "cameraMode"),
-        spriteFacing: game.settings.get(MODULE_ID, "spriteFacing"),
       },
-      onViewSettings: ({ cutMode, showRoofs, cameraMode, spriteFacing }) => {
-        game.settings.set(MODULE_ID, "cutMode", cutMode);
-        game.settings.set(MODULE_ID, "showRoofs", showRoofs);
-        if (cameraMode) game.settings.set(MODULE_ID, "cameraMode", cameraMode);
-        if (spriteFacing) game.settings.set(MODULE_ID, "spriteFacing", spriteFacing);
+      // Save only what a button changed, so nothing chosen elsewhere is written over.
+      onViewSettings: (chosen) => {
+        for (const key of ["cutMode", "showRoofs", "cameraMode"]) {
+          if (chosen[key] !== undefined && game.settings.get(MODULE_ID, key) !== chosen[key]) game.settings.set(MODULE_ID, key, chosen[key]);
+        }
       },
       getWalls: () => Array.from(canvas.scene.walls).map(wallData).filter((w) => !w.levelIndex),
       getFocus: () => this._focusPoint(),
@@ -179,9 +181,57 @@ export class Tactics3DController {
       onOpenForPlayers: game.user.isGM ? () => openForPlayers() : undefined,
       onOpenSettings: () => openSettingsMenu(),
       onToggleMove: () => this.interaction?.toggleMoveMode(),
+      canMove: this._canMoveSelected(),
+      windowed: this.overlay.classList.contains("f3d-windowed"),
+      onToggleWindowed: () => this.setWindowed(!this.overlay.classList.contains("f3d-windowed")),
+      getDock: () => this._dock(),
+      foundryTooltips: !!game.tooltip,
       confirm: (msg) => confirmDialog(msg),
     });
-    this._addWindowToggle();
+    this._dockSig = interfaceSignature(this._dock());
+  }
+
+  /** Is the first selected token one this user may move (what the toolbar's Move button acts on). */
+  _canMoveSelected() {
+    const p = canvas.tokens?.controlled?.[0];
+    return !!p && (game.user.isGM || p.isOwner);
+  }
+
+  /**
+   * What the toolbar keeps clear of: Foundry's hotbar below it and the columns at the sides. A
+   * small window has none of that around it; there the bar sits at the bottom of the window.
+   */
+  _dock() {
+    if (!this.overlay || this.overlay.classList.contains("f3d-windowed")) return { anchor: null, obstacles: [] };
+    return interfaceBoxes();
+  }
+
+  /** Foundry's interface changed theme, scale or shape since the last look: follow it. */
+  _followInterface() {
+    if (!this.overlay || !this.hud) return;
+    this.overlay.classList.toggle("f3d-light", interfaceIsLight());
+    const sig = interfaceSignature(this._dock());
+    if (sig === this._dockSig) return;
+    this._dockSig = sig;
+    this.hud.layout();
+  }
+
+  /**
+   * Show the view as a small window over the map, or on the whole screen (the toolbar's window
+   * button, or the setting). Returns the state it ends in.
+   */
+  setWindowed(on, { save = true } = {}) {
+    on = !!on;
+    if (this.overlay && this.overlay.classList.contains("f3d-windowed") !== on) {
+      // Full screen: frame the hidden 2D view on the scene for sampling; window: give it back.
+      if (on) this.lightSampler.restoreView();
+      else if (this._samplingWanted()) setTimeout(() => this.lightSampler.frameScene(), 0);
+      this.overlay.classList.toggle("f3d-windowed", on);
+      this._dockSig = null;
+    }
+    this.hud?.setWindowed(on);
+    if (save && game.settings.get(MODULE_ID, "windowed") !== on) game.settings.set(MODULE_ID, "windowed", on);
+    return on;
   }
 
   _buildInteraction() {
@@ -197,7 +247,8 @@ export class Tactics3DController {
       onReleaseAll: () => canvas.tokens?.releaseAll(),
       onMoveToken: (id, cell, path, cost) => this._moveToken(id, cell, path, cost),
       onMoveModeChange: (on) => this.hud?.setMoveActive(on),
-      onCycleWalls: () => this.hud?.button("cutaway")?.click(),
+      onMoveAvailable: (on) => this.hud?.setMoveEnabled(on),
+      onCycleWalls: () => this.hud?.cycleWalls(),
       onStepToken: (id, cell) => this._stepToken(id, cell),
       onTargetToken: (id, keep) => {
         const p = canvas.tokens?.get(id);
@@ -211,26 +262,6 @@ export class Tactics3DController {
       onBlocked: () => ui.notifications.warn(t("F3D.Notify.OutOfRange")),
       onPing: (point) => this._ping(point),
     });
-  }
-
-  _addWindowToggle() {
-    const group = document.createElement("div");
-    group.className = "f3d-group";
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "f3d-btn";
-    b.title = t("F3D.HUD.Windowed");
-    b.innerHTML = `<i class="fa-solid fa-window-restore"></i><span>${t("F3D.HUD.Windowed")}</span>`;
-    b.addEventListener("click", () => {
-      const on = !this.overlay.classList.contains("f3d-windowed");
-      // Full screen: frame the hidden 2D view on the scene for sampling; window: give it back.
-      if (on) this.lightSampler.restoreView();
-      else if (this._samplingWanted()) setTimeout(() => this.lightSampler.frameScene(), 0);
-      this.overlay.classList.toggle("f3d-windowed", on);
-      game.settings.set(MODULE_ID, "windowed", on);
-    });
-    group.appendChild(b);
-    this.hud.element.insertBefore(group, this.hud.element.lastChild);
   }
 
   async _loadScene() {
@@ -438,6 +469,7 @@ export class Tactics3DController {
       if (!inScene(doc)) return;
       this.view.removeToken(doc.id);
       this._refreshLights();
+      this.interaction?.refresh(); // the selected token may be the one that went
     });
 
     // Follow Foundry's own token movement animation frame by frame.

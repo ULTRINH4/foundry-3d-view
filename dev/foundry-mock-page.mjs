@@ -167,12 +167,78 @@ async function run() {
     r.noFogForGM = view.fogUniforms.f3dFogOn.value === 0;
     r.gmSeesHiddenAsGhost = view.tokens.get("ghost").group.visible && view.tokens.get("ghost").card.material.opacity < 1;
     // HUD toggles persist to client settings
-    // default is the cutaway; one click -> walls down, two more -> back to cutaway
-    r.cutawayIsDefault = view.cutMode === "cutaway";
-    document.querySelector('[data-key="cutaway"]').click();
-    r.cutawaySettingSaved = game.settings.get("foundry-3d-view", "cutMode") === "down";
-    document.querySelector('[data-key="cutaway"]').click();
-    document.querySelector('[data-key="cutaway"]').click();
+    // default is the cutaway; the "down" part of the walls control saves it, the C key goes round
+    r.cutawayIsDefault = view.cutMode === "cutaway" && document.querySelector('[data-key="cutaway"]').dataset.mode === "cutaway";
+    document.querySelector('[data-key="cutaway-down"]').click();
+    r.cutawaySettingSaved = game.settings.get("foundry-3d-view", "cutMode") === "down" && view.cutMode === "down";
+    ctrl.hud.cycleWalls();
+    r.wallsKeyGoesRound = game.settings.get("foundry-3d-view", "cutMode") === "up";
+    document.querySelector('[data-key="cutaway-cutaway"]').click();
+    r.cutawayBack = view.cutMode === "cutaway" && game.settings.get("foundry-3d-view", "cutMode") === "cutaway";
+  }
+
+  // The toolbar in Foundry's interface: above the hotbar, clear of the side columns, named through
+  // Foundry's tooltips, in Foundry's theme and scale, Move ready only with a token of one's own
+  {
+    const q = (s) => document.querySelector(s);
+    const dock = q(".f3d-hud"), bar = q(".f3d-bar"), overlay = q("#f3d-overlay");
+    const hot = q("#hotbar").getBoundingClientRect();
+    r.toolbarAboveHotbar = dock.style.bottom === `${Math.round(innerHeight - hot.top + 10)}px` && bar.getBoundingClientRect().bottom <= hot.top
+      && Math.abs((bar.getBoundingClientRect().left + bar.getBoundingClientRect().right) / 2 - (hot.left + hot.right) / 2) < 2;
+    // (the players list is wider than its frame, as in Foundry: what counts is what stands in the frame)
+    r.toolbarClearOfSides = bar.getBoundingClientRect().left >= q("#players-active").getBoundingClientRect().right && q("#players-active").getBoundingClientRect().right > q("#players").getBoundingClientRect().right
+      && dock.offsetWidth === Math.floor(2 * (innerWidth / 2 - q("#players-active").getBoundingClientRect().right - 12));
+    r.toolbarUnderInterface = getComputedStyle(dock).zIndex < 30;
+    const left = q('[data-key="rotateLeft"]');
+    r.toolbarFoundryTooltips = left.dataset.tooltipHtml?.includes("<kbd") && left.dataset.tooltipText === `${game.i18n.localize("F3D.HUD.RotateLeft")} (Q)` && !left.title
+      && left.getAttribute("aria-label") === game.i18n.localize("F3D.HUD.RotateLeft") && dock.dataset.tooltipDirection === "UP";
+    r.toolbarNoSpriteButton = !q('.f3d-hud [data-key="spriteFacing"]');
+    // Move: the hero is selected (and owned); with nothing selected the button is dimmed and says why
+    const move = q('[data-key="move"]');
+    r.moveReadyWithOwnToken = move.getAttribute("aria-disabled") === "false";
+    canvas.tokens.releaseAll();
+    await wait(60);
+    r.moveDimmedWithoutToken = move.getAttribute("aria-disabled") === "true" && move.dataset.tooltipText === game.i18n.localize("F3D.HUD.MoveNoToken");
+    if (!isGM) {
+      canvas.tokens.get("goblin").control();
+      await wait(60);
+      r.moveDimmedForSomeoneElsesToken = move.getAttribute("aria-disabled") === "true";
+      canvas.tokens.releaseAll();
+    }
+    hero.control();
+    await wait(60);
+    r.moveReadyAgain = move.getAttribute("aria-disabled") === "false";
+    // Foundry's light interface theme and interface scale (no hook tells: the controller looks)
+    q("#interface").classList.add("theme-light");
+    await wait(250);
+    r.toolbarFollowsLightTheme = overlay.classList.contains("f3d-light");
+    q("#interface").classList.remove("theme-light");
+    document.body.style.setProperty("--ui-scale", "1.2");
+    await wait(250);
+    r.toolbarFollowsDarkTheme = !overlay.classList.contains("f3d-light");
+    r.toolbarFollowsScale = Math.abs(new DOMMatrix(getComputedStyle(dock).transform).a - 1.2) < 1e-3 && dock.style.bottom === `${Math.round(innerHeight - hot.top + 12)}px`;
+    document.body.style.removeProperty("--ui-scale");
+    await wait(250);
+    r.toolbarScaleBack = Math.abs(new DOMMatrix(getComputedStyle(dock).transform).a - 1) < 1e-3;
+    // the hotbar moved (a second row): the toolbar goes up with it
+    q("#hotbar").style.height = "128px";
+    await wait(250);
+    r.toolbarFollowsHotbar = dock.style.bottom === `${Math.round(16 + 128 + 10)}px`;
+    q("#hotbar").style.height = "";
+    await wait(250);
+    // the small window has no Foundry interface around it: the bar sits at its bottom
+    await game.settings.set("foundry-3d-view", "windowed", true);
+    await wait(250);
+    r.windowedBySetting = overlay.classList.contains("f3d-windowed") && q('[data-key="windowed"]').classList.contains("active") && dock.style.bottom === "12px";
+    q('[data-key="windowed"]').click();
+    await wait(250);
+    r.windowedButtonSaves = !overlay.classList.contains("f3d-windowed") && game.settings.get("foundry-3d-view", "windowed") === false
+      && dock.style.bottom === `${Math.round(innerHeight - hot.top + 10)}px`;
+    // the tactics camera chosen in the settings window lights its button
+    await game.settings.set("foundry-3d-view", "cameraMode", "tactics");
+    r.tacticsSettingLightsButton = q('[data-key="tactics"]').classList.contains("active") && view.cameraMode === "tactics";
+    await game.settings.set("foundry-3d-view", "cameraMode", "free");
+    r.tacticsSettingBack = !q('[data-key="tactics"]').classList.contains("active");
   }
   if (params.has("levels")) {
     r.levelsBuilt = view.levelFloors.length === 1 && !!document.querySelector(".f3d-level");

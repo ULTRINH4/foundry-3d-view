@@ -29,7 +29,7 @@ const WALK_TO = { col: 15, row: 5 }; // where the mage goes: through the door, i
  * handles (window.__f3d); `mouse` steps use the real mouse over a square.
  */
 const STORY = [
-  { at: 0.9, page: () => window.__f3d.hud.button("cutaway").click() }, // walls: up -> cutaway
+  { at: 0.9, page: () => window.__f3d.hud.setCutMode("cutaway") }, // walls: up -> cutaway
   { at: 2.0, page: () => { // the mage, in move mode: the squares she can reach
     const f = window.__f3d;
     f.select("mage");

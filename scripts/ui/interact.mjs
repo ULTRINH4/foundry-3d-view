@@ -42,6 +42,8 @@ const KEYS = {
  * @param {()=>void} [o.onBlocked]                      a move outside the range was refused
  * @param {(id:string)=>void} [o.onTokenContext]        right-click on a token
  * @param {(on:boolean)=>void} [o.onMoveModeChange]     move mode turned on/off (toolbar button)
+ * @param {(on:boolean)=>void} [o.onMoveAvailable]      there is (or no longer is) a selected token this
+ *   user can move: the toolbar's Move button follows it
  * @param {(id:string, keep:boolean)=>void} [o.onTargetToken]  T over a token: toggle it as a target
  * @param {()=>void} [o.onCycleWalls]                  C: walls up / cutaway / down
  * @param {(id:string, cell:{col:number,row:number})=>void} [o.onStepToken]  arrows/WASD outside move mode:
@@ -83,6 +85,14 @@ export function createInteraction(view, o) {
   };
   const selectedId = () => o.getControlled()[0] ?? null;
   const moving = () => (moveMode && moveMode === selectedId() ? moveMode : null);
+  let movable = null; // is the first selected token one this user can move (null: not told yet)
+  const syncMovable = () => {
+    const id = selectedId();
+    const now = !!id && !!o.canControl(id);
+    if (now === movable) return;
+    movable = now;
+    o.onMoveAvailable?.(now);
+  };
 
   const hideCursor = () => {
     cursor = null;
@@ -93,6 +103,7 @@ export function createInteraction(view, o) {
 
   /** Recompute the blue/red squares (only in move mode). */
   const refreshRange = () => {
+    syncMovable();
     if (moveMode && moveMode !== selectedId()) setMoveMode(null, { silent: false });
     const id = moving();
     const r = id && o.computeRange ? o.computeRange(id) : null;
@@ -327,7 +338,9 @@ export function createInteraction(view, o) {
 
   const onKey = (ev) => {
     if (!hovering || o.isBusy()) return;
-    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? "") || document.activeElement?.isContentEditable;
+    // Typing in a field, or walking one of the toolbar's lists with the keyboard: not ours.
+    const focused = document.activeElement;
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(focused?.tagName ?? "") || focused?.isContentEditable || !!focused?.closest?.(".f3d-menu");
     if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const take = () => {
       ev.preventDefault();
@@ -411,6 +424,7 @@ export function createInteraction(view, o) {
   canvas.addEventListener("pointerenter", onEnter);
   canvas.addEventListener("pointerleave", onLeave);
   window.addEventListener("keydown", onKey, true);
+  syncMovable();
 
   return {
     /** Selection changed or the token moved: recompute the range (leaves move mode if the selection changed). */
@@ -420,6 +434,10 @@ export function createInteraction(view, o) {
     setMoveMode: (id) => setMoveMode(id),
     /** Toolbar button: toggle move mode for the selected token. */
     toggleMoveMode: () => setMoveMode(moving() ? null : selectedId()),
+    /** Is there a selected token this user can move. */
+    get canMove() {
+      return !!movable;
+    },
     get moveMode() {
       return moving();
     },

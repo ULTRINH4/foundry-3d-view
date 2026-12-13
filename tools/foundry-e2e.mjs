@@ -326,35 +326,111 @@ await gm.evaluate((id) => {
   game.modules.get("foundry-3d-view").api._controller.view.resetCamera({ x: doc.x + (doc.width * size) / 2, y: doc.y + (doc.height * size) / 2 });
 }, ids.tokens.mage);
 await atRest(1500);
-// Interface: first-time welcome card, captioned toolbar groups, GM drawer, shortcuts panel
+// Interface: first-time welcome card, the toolbar docked above Foundry's hotbar, the GM's building
+// strip, the shortcuts panel
 const ui = await gm.evaluate(async () => {
   const q = (s) => document.querySelector(s);
+  const box = (e) => {
+    const r = e?.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 ? { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) } : null;
+  };
   const out = { welcome: !!q("#f3d-overlay .f3d-welcome"), demoOffer: !!q("#f3d-overlay .f3d-welcome-demo") };
   q(".f3d-welcome-ok")?.click();
   await new Promise((r) => setTimeout(r, 800));
   out.welcomeGone = !q("#f3d-overlay .f3d-welcome") && game.settings.get("foundry-3d-view", "seenWelcome") === true;
-  out.groups = [...document.querySelectorAll(".f3d-hud .f3d-group[data-label]")].map((g) => g.dataset.label);
+  const bar = q(".f3d-hud .f3d-bar");
+  out.bars = document.querySelectorAll(".f3d-hud .f3d-bar").length;
+  out.sets = [...bar.querySelectorAll(":scope > .f3d-set:not([hidden])")].map((s) => s.dataset.set).join(" ");
+  out.folded = [...document.querySelectorAll(".f3d-hud .f3d-more > .f3d-set")].map((s) => s.dataset.set).join(" ");
+  out.bar = box(bar);
+  out.hotbar = box(q("#hotbar"));
+  // what Foundry has at the sides: its controls (their frames are larger, and let clicks through)
+  const sides = () => [...document.querySelectorAll("#ui-left .ui-control, #players-active, #players-inactive, #sidebar-tabs > menu, #sidebar-content, #chat-notifications .chat-input")].map(box).filter(Boolean);
+  out.sides = sides();
   const shown = (key) => !!q(`.f3d-btn[data-key="${key}"]`)?.offsetParent;
   out.drawerClosed = !shown("painting") && !shown("assets");
   out.playersButton = shown("players");
   q('.f3d-btn[data-key="gm"]').click();
   out.drawerOpen = shown("painting") && shown("assets");
+  await new Promise((r) => setTimeout(r, 100)); // the strip takes its place
+  out.strip = box(q(".f3d-hud .f3d-strip"));
   q('.f3d-btn[data-key="help"]').click();
   out.help = document.querySelectorAll("#f3d-overlay .f3d-help kbd").length;
+  out.helpBox = box(q("#f3d-overlay .f3d-help"));
   q('.f3d-btn[data-key="help"]').click();
   out.helpGone = !q("#f3d-overlay .f3d-help");
-  const g = getComputedStyle(q(".f3d-hud .f3d-group"));
+  const g = getComputedStyle(bar);
   out.themed = g.backgroundColor !== "rgba(0, 0, 0, 0)" && g.borderTopWidth === "1px";
+  const move = q('.f3d-btn[data-key="move"]');
+  out.move = { named: getComputedStyle(move.querySelector(".f3d-name")).display !== "none", key: move.querySelector(".f3d-key")?.textContent, dimmed: move.getAttribute("aria-disabled"), selected: canvas.tokens.controlled.length };
+  out.spriteButton = !!q('.f3d-hud [data-key="spriteFacing"]');
+  out.pictures = document.querySelectorAll(".f3d-hud .f3d-btn > svg.f3d-ico").length;
+  out.iconFont = !!q(".f3d-hud i[class*='fa-']");
   window._f3dShot = true;
   return out;
 });
+const overlaps = (a, b) => !!a && !!b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 check("first open shows the welcome card once (saved per player)", ui.welcome && ui.welcomeGone, JSON.stringify(ui));
-check("toolbar in captioned groups: play, camera, walls & view, GM", ui.groups.length >= 4 && ui.themed, JSON.stringify(ui.groups));
-check("GM tools folded in a drawer until asked for", ui.drawerClosed && ui.drawerOpen, JSON.stringify(ui));
+check("toolbar: one bar in groups (move, camera, view, GM, the rest), nothing folded away at this size",
+  ui.bars === 1 && ui.sets === "play camera view gm app end" && ui.folded === "" && ui.themed, JSON.stringify({ sets: ui.sets, folded: ui.folded }));
+check("toolbar sits right above Foundry's hotbar, centred on it, clear of Foundry's side columns",
+  !!ui.bar && !!ui.hotbar && ui.bar.bottom <= ui.hotbar.top && ui.hotbar.top - ui.bar.bottom <= 14
+    && Math.abs((ui.bar.left + ui.bar.right) / 2 - (ui.hotbar.left + ui.hotbar.right) / 2) <= 2 && !ui.sides.some((s) => overlaps(ui.bar, s)),
+  JSON.stringify({ bar: ui.bar, hotbar: ui.hotbar, sides: ui.sides.length }));
+check("Move is the main button (named, key M), dimmed while no token is selected", ui.move.named && ui.move.key === "M" && ui.move.selected === 0 && ui.move.dimmed === "true", JSON.stringify(ui.move));
+check("toolbar pictures are drawn by the module (no icon font); no sprite-facing button", ui.pictures >= 15 && !ui.iconFont && !ui.spriteButton, JSON.stringify({ pictures: ui.pictures, iconFont: ui.iconFont, sprite: ui.spriteButton }));
+check("GM tools folded in a strip above the bar until asked for", ui.drawerClosed && ui.drawerOpen && !!ui.strip && ui.strip.bottom <= ui.bar.top, JSON.stringify(ui));
 check("GM: the welcome card offers the demo scene, the toolbar has 'Open for players'", ui.demoOffer && ui.playersButton, JSON.stringify(ui));
-check("shortcuts panel (?) opens and closes", ui.help >= 10 && ui.helpGone, JSON.stringify(ui));
+check("shortcuts panel (?) opens above the toolbar, beside Foundry's controls, and closes",
+  ui.help >= 10 && ui.helpGone && !!ui.helpBox && ui.helpBox.bottom <= ui.strip.top && ui.helpBox.left < 200 && ui.sides.length > 10 && !ui.sides.some((s) => overlaps(ui.helpBox, s)),
+  JSON.stringify({ help: ui.help, box: ui.helpBox, strip: ui.strip, sides: ui.sides.length }));
+await gm.mouse.move(800, 300); // no Foundry tooltip in the picture
+await atRest(600);
 await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-toolbar.png`) }).catch((e) => console.log("screenshot failed:", e.message));
-await gm.locator('.f3d-btn[data-key="gm"]').click(); // fold the drawer again
+await gm.locator('.f3d-btn[data-key="gm"]').click(); // fold the strip again
+// A button's name, with its key, comes up in Foundry's own tooltip
+await gm.locator('.f3d-btn[data-key="rotateLeft"]').hover();
+await gm.waitForFunction(() => document.querySelector("#tooltip")?.classList.contains("active"), null, { timeout: 5000 }).catch(() => {});
+const tip = await gm.evaluate(() => {
+  const el = document.querySelector("#tooltip"), b = document.querySelector('.f3d-btn[data-key="rotateLeft"]');
+  return { active: !!el?.classList.contains("active"), text: el?.textContent.trim(), key: el?.querySelector("kbd")?.textContent, want: game.i18n.localize("F3D.HUD.RotateLeft"), title: b.title, label: b.getAttribute("aria-label") };
+});
+check("buttons are named in Foundry's tooltip, with their key", tip.active && tip.text?.startsWith(tip.want) && tip.key === "Q" && !tip.title && tip.label === tip.want, JSON.stringify(tip));
+await gm.mouse.move(800, 300);
+// Foundry's light interface theme, then a larger interface scale: the toolbar follows both
+const uiCfg = await gm.evaluate(() => foundry.utils.deepClone(game.settings.get("core", "uiConfig")));
+const darkBar = await gm.evaluate(() => getComputedStyle(document.querySelector(".f3d-hud .f3d-bar")).backgroundColor);
+await gm.evaluate((cfg) => game.settings.set("core", "uiConfig", { ...cfg, colorScheme: { ...cfg.colorScheme, interface: "light" } }), uiCfg);
+await atRest(1200);
+const lightUi = await gm.evaluate(() => ({
+  foundry: document.querySelector("#interface").classList.contains("theme-light"),
+  overlay: document.querySelector("#f3d-overlay").classList.contains("f3d-light"),
+  bar: getComputedStyle(document.querySelector(".f3d-hud .f3d-bar")).backgroundColor,
+}));
+check("toolbar follows Foundry's light interface theme", lightUi.foundry && lightUi.overlay && lightUi.bar !== darkBar, JSON.stringify({ ...lightUi, darkBar }));
+await gm.locator('.f3d-btn[data-key="gm"]').click();
+await gm.mouse.move(800, 300);
+await atRest(400);
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-toolbar-light.png`) }).catch((e) => console.log("screenshot failed:", e.message));
+await gm.locator('.f3d-btn[data-key="gm"]').click();
+await gm.evaluate((cfg) => game.settings.set("core", "uiConfig", { ...cfg, uiScale: 1.25 }), uiCfg);
+await atRest(1500);
+const scaledUi = await gm.evaluate(() => {
+  const box = (e) => e.getBoundingClientRect();
+  const bar = box(document.querySelector(".f3d-hud .f3d-bar")), hot = box(document.querySelector("#hotbar"));
+  return {
+    light: document.querySelector("#f3d-overlay").classList.contains("f3d-light"),
+    scale: new DOMMatrix(getComputedStyle(document.querySelector(".f3d-hud")).transform).a,
+    foundry: document.body.style.getPropertyValue("--ui-scale"),
+    gap: Math.round(hot.top - bar.bottom), offCentre: Math.round(Math.abs((bar.left + bar.right) / 2 - (hot.left + hot.right) / 2)), barHeight: Math.round(bar.height),
+    inView: bar.left >= 0 && bar.right <= innerWidth,
+  };
+});
+check("toolbar follows Foundry's interface scale (and goes back to the dark theme)",
+  !scaledUi.light && Math.abs(scaledUi.scale - 1.25) < 0.01 && scaledUi.gap >= 0 && scaledUi.gap <= 18 && scaledUi.offCentre <= 2 && scaledUi.inView, JSON.stringify(scaledUi));
+await gm.evaluate((cfg) => game.settings.set("core", "uiConfig", cfg), uiCfg);
+await atRest(1500);
+check("toolbar back at Foundry's own scale", await gm.evaluate(() => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector(".f3d-hud")).transform).a - Number(document.body.style.getPropertyValue("--ui-scale") || 1)) < 0.01));
 // "Configure 3D View": tabs built from the settings, saving what changed
 const cfg = await gm.evaluate(async () => {
   const api = game.modules.get("foundry-3d-view").api;
@@ -712,14 +788,17 @@ const pinned = await gm.evaluate(async () => {
 check("a wall pinned 'always up' stays up in the cutaway", !!pinned.id && pinned.up, JSON.stringify(pinned));
 check("C cycles the wall modes", pinned.cycles && pinned.back, JSON.stringify(pinned));
 await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-cutaway.png`) }).catch((e) => console.log("screenshot failed:", e.message));
-await gm.locator('.f3d-btn[data-key="cutaway"]').click();
+// The walls control has its three modes side by side, the current one lit
+const lit = () => gm.evaluate(() => [...document.querySelectorAll('.f3d-hud [data-key="cutaway"] .f3d-btn.active')].map((b) => b.dataset.key).join());
+check("walls control: three parts, the current mode lit", (await lit()) === "cutaway-cutaway" && (await gm.locator('.f3d-hud [data-key="cutaway"] .f3d-btn').count()) === 3, await lit());
+await gm.locator('.f3d-btn[data-key="cutaway-down"]').click();
 check("walls down: every wall lowered, saved to client settings", await gm.waitForFunction(() => {
   const v = game.modules.get("foundry-3d-view").api._controller.view;
   return v.cutMode === "down" && [...v.walls.values()].every((w) => w.height * w.cut <= v.options.cutawayHeight + 0.02) && game.settings.get("foundry-3d-view", "cutMode") === "down";
-}, null, { timeout: 10000 }).then(() => true, () => false));
-await gm.locator('.f3d-btn[data-key="cutaway"]').click();
-check("walls up: every wall back up", await gm.waitForFunction(() => [...game.modules.get("foundry-3d-view").api._controller.view.walls.values()].every((w) => w.cut > 0.95), null, { timeout: 10000 }).then(() => true, () => false));
-await gm.locator('.f3d-btn[data-key="cutaway"]').click();
+}, null, { timeout: 10000 }).then(() => true, () => false) && (await lit()) === "cutaway-down");
+await gm.locator('.f3d-btn[data-key="cutaway-up"]').click();
+check("walls up: every wall back up", await gm.waitForFunction(() => [...game.modules.get("foundry-3d-view").api._controller.view.walls.values()].every((w) => w.cut > 0.95), null, { timeout: 10000 }).then(() => true, () => false) && (await lit()) === "cutaway-up");
+await gm.locator('.f3d-btn[data-key="cutaway-cutaway"]').click();
 
 // Darkness change follows Foundry
 await gm.evaluate(() => canvas.scene.update({ environment: { darknessLevel: 0.8 } }));
@@ -1782,6 +1861,29 @@ if (GEN >= "v14") {
   check("v14 levels: both levels read from the scene", onGround.levels === "Ground,Balcony" && onGround.floors === 1 && onGround.bg, JSON.stringify(onGround));
   check("v14 levels: viewing the ground hides the floor above", onGround.viewed === 0 && !onGround.upperFloorVisible && !onGround.archerVisible && !onGround.upperWallShown && onGround.groundWallShown && onGround.heroVisible);
   check("v14 levels: selector starts at the viewed level", onGround.selector === "0", String(onGround.selector));
+  // The level button opens the module's own list (the highest level on top); a row shows up to that level
+  await gm.locator(".f3d-hud .f3d-level").click();
+  const levelList = await gm.evaluate(() => {
+    const m = document.querySelector(".f3d-hud .f3d-levels"), bar = document.querySelector(".f3d-hud .f3d-bar");
+    return {
+      open: !m.hidden, rows: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => b.textContent), checked: m.querySelector('[aria-checked="true"]')?.dataset.level,
+      aboveBar: m.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top, button: document.querySelector(".f3d-level .f3d-name").textContent,
+    };
+  });
+  await gm.locator('.f3d-hud .f3d-levels [data-level="all"]').click();
+  await atRest(800);
+  const allLevels = await gm.evaluate((lv) => {
+    const v = game.modules.get("foundry-3d-view").api._controller.view;
+    return { closed: document.querySelector(".f3d-hud .f3d-levels").hidden, value: document.querySelector(".f3d-level").value, upperFloorVisible: v.levelFloors.some((f) => f.mesh.visible), archerVisible: v.tokens.get(lv.archer)?.group.visible };
+  }, lv);
+  await gm.locator(".f3d-hud .f3d-level").click();
+  await gm.locator('.f3d-hud .f3d-levels [data-level="0"]').click();
+  await atRest(800);
+  const groundAgain = await gm.evaluate(() => ({ value: document.querySelector(".f3d-level").value, upperFloorVisible: game.modules.get("foundry-3d-view").api._controller.view.levelFloors.some((f) => f.mesh.visible) }));
+  check("v14 levels: the level button opens a list above the bar, the highest level on top",
+    levelList.open && levelList.rows.length === 3 && levelList.rows[1].includes("Balcony") && levelList.rows[2].includes("Ground") && levelList.checked === "0" && levelList.aboveBar && levelList.button.includes("Ground"), JSON.stringify(levelList));
+  check("v14 levels: a row of the list shows up to that level", allLevels.closed && allLevels.value === "all" && allLevels.upperFloorVisible && allLevels.archerVisible && groundAgain.value === "0" && !groundAgain.upperFloorVisible,
+    JSON.stringify({ allLevels, groundAgain }));
   check("v14 levels: upper token stands at its level height", Math.abs(onGround.archerY - 2) < 1e-6, String(onGround.archerY));
   await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-levels-ground.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 

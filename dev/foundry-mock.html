@@ -9,13 +9,24 @@
     html, body { margin: 0; height: 100%; background: #222; color: #eee; font-family: system-ui, sans-serif; }
     #board { position: fixed; inset: 0; background: repeating-linear-gradient(45deg, #2b2b2b 0 20px, #303030 20px 40px); }
     #controls { position: fixed; left: 8px; top: 8px; z-index: 5; display: flex; flex-direction: column; gap: 4px; }
-    #status { position: fixed; left: 8px; bottom: 8px; z-index: 5; font-size: 12px; background: #000a; padding: 6px; max-width: 60vw; }
+    #status { position: fixed; right: 64px; top: 8px; z-index: 5; font-size: 12px; background: #000a; padding: 6px; max-width: 40vw; max-height: 30vh; overflow: hidden; }
+    /* Stand-ins for Foundry's interface, where Foundry puts them: the toolbar docks above the hotbar and keeps clear of the rest. */
+    #interface { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
+    #interface > * { position: absolute; }
+    #hotbar, #players-active, #sidebar-tabs > menu { box-sizing: border-box; margin: 0; background: #0b0a13cc; border: 1px solid #584a75; border-radius: 6px; font-size: 11px; color: #9f8475; padding: 4px 6px; }
+    #hotbar { left: 50%; bottom: 16px; width: 580px; height: 60px; transform: translateX(-50%); }
+    /* like Foundry's: frames that let clicks through, larger or smaller than what stands in them */
+    #players { left: 16px; bottom: 16px; width: 72px; height: 130px; }
+    #players-active { width: 200px; height: 130px; pointer-events: all; }
+    #sidebar { right: 0; top: 0; bottom: 0; width: 48px; }
+    #sidebar-tabs > menu { position: absolute; left: 0; top: 16px; width: 32px; height: 60%; pointer-events: all; }
   </style>
 </head>
 <body>
   <canvas id="board"></canvas>
   <div id="controls"></div>
   <div id="status">mock Foundry harness: the real module code runs against fake Foundry globals</div>
+  <div id="interface"><aside id="players"><div id="players-active">players</div></aside><aside id="hotbar">hotbar</aside><aside id="sidebar"><nav id="sidebar-tabs"><menu></menu></nav></aside></div>
   <script type="module" src="./foundry-mock-page.mjs"></script>
 </body>
 </html>

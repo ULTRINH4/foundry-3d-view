@@ -7,9 +7,8 @@
   <link rel="stylesheet" href="../styles/foundry-3d-view.css">
   <style>
     html, body { margin: 0; height: 100%; background: #111; color: #eee; font-family: system-ui, sans-serif; }
-    #f3d-overlay .f3d-hud { top: 10px; bottom: auto; }
     #dev-panel {
-      position: absolute; left: 10px; bottom: 10px; z-index: 3;
+      position: absolute; left: 10px; top: 10px; z-index: 3;
       display: flex; flex-direction: column; gap: 4px; font-size: 12px;
       background: rgba(15, 15, 20, 0.8); padding: 8px; border-radius: 6px; border: 1px solid #444;
     }
@@ -18,7 +17,7 @@
   </style>
 </head>
 <body>
-  <div id="f3d-overlay" class="f3d-labels"><div class="f3d-viewport"></div></div>
+  <div id="f3d-overlay"><div class="f3d-viewport"></div></div>
   <div id="dev-panel">
     <b>Dev controls (simulated Foundry hooks)</b>
     <button id="dev-door">Toggle corridor door (updateWall)</button>

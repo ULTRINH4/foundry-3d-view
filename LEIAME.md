@@ -34,8 +34,8 @@ O Foundry passa a avisar quando sair uma versão nova (botão **Update**).
 6. **As paredes atrapalham?** A tecla **C** alterna entre paredes erguidas, cortadas e baixas.
 7. **Chame a atenção para um ponto:** segure o clique parado no chão por meio segundo. É o mesmo sinal (ping) do Foundry: todos na cena veem.
 
-A barra de botões fica embaixo, no centro. Passe o mouse sobre um botão para ver o nome dele.
-O botão **?** lista todos os atalhos, e a engrenagem abre as configurações.
+A barra de botões fica embaixo, logo acima da barra de macros do Foundry, e acompanha o tema claro ou escuro da interface. O botão grande, **Mover**, só acende quando um token seu está selecionado. Os botões com atalho mostram a tecla no canto (M, Q, E, C); passe o mouse sobre um botão para ver o nome dele.
+O botão **?** lista todos os atalhos, e a engrenagem abre as configurações. Se a tela for estreita, parte dos botões vai para a lista do botão **…**.
 
 ## Para o Mestre
 
@@ -44,10 +44,10 @@ O botão **?** lista todos os atalhos, e a engrenagem abre as configurações.
   - a opção **Abrir em 3D para os jogadores**, na configuração da cena (seção **Visão 3D**), abre a visão para cada jogador que chega àquela cena.
 
   O jogador pode fechar a visão quando quiser. Quem preferir decidir sempre sozinho desliga **Deixar o Mestre abrir a visão 3D para mim** em **Configurar Visão 3D › Câmera**.
-- **Alturas do terreno.** Abra as **Ferramentas do mestre** (chave inglesa) e escolha **Pintar alturas**: o clique eleva um quadrado; o botão direito, ou Shift+clique, rebaixa. **Desfazer** é Ctrl+Z.
+- **Alturas do terreno.** Abra as **Ferramentas do mestre** (chave inglesa): a faixa **Construir** aparece acima da barra. Escolha **Alturas**: o clique eleva um quadrado; o botão direito, ou Shift+clique, rebaixa. **Desfazer** é Ctrl+Z.
 - **Aparência da cena.** Na configuração da cena, a seção **Visão 3D** tem os temas de ambientação (Masmorra, Taverna, Castelo, Caverna, Vila, Mansão, Nave sci-fi). Um clique define paredes, portas, janelas, céu e poeira.
 - **Texturas e alturas por parede.** A ficha de configuração de cada parede tem os campos **Textura 3D** e **Altura 3D** (0,5 é uma meia parede). Para mudar várias de uma vez, selecione as paredes e use o botão do rolo de pintura nos controles de parede.
-- **Objetos 3D.** Nas Ferramentas do mestre, o botão da árvore abre 33 objetos prontos (árvores, móveis, barris, fogueira…). Escolha um e clique nos quadrados. Com um objeto selecionado: **R** gira, **+ / −** muda o tamanho, **Delete** apaga.
+- **Objetos 3D.** Na faixa **Construir**, o botão **Objetos** abre 33 objetos prontos (árvores, móveis, barris, fogueira…). Escolha um e clique nos quadrados. Com um objeto selecionado: **R** gira, **+ / −** muda o tamanho, **Delete** apaga.
 - **Níveis (v14).** A visão 3D acompanha o nível que você está vendo no Foundry.
 
 ## Atalhos

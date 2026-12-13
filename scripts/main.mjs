@@ -333,7 +333,7 @@ Hooks.once("init", () => {
     default: false,
     onChange: (v) => controller.view?.setPortraits(v),
   });
-  // Walls: "up", "cutaway" (The Sims) or "down" — the toolbar button cycles them.
+  // Walls: "up", "cutaway" (The Sims) or "down": the toolbar has a button for each, and C goes round them.
   game.settings.register(MODULE_ID, "cutMode", { scope: "client", config: false, type: String, default: "cutaway" });
   game.settings.register(MODULE_ID, "cameraMode", {
     name: "F3D.Settings.CameraMode.Name",
@@ -343,6 +343,7 @@ Hooks.once("init", () => {
     type: String,
     choices: { free: "F3D.Settings.CameraMode.Free", tactics: "F3D.Settings.CameraMode.Tactics" },
     default: "tactics",
+    onChange: (v) => controller.hud?.setTactics(v === "tactics"), // chosen in the settings window: the open view follows
   });
   game.settings.register(MODULE_ID, "spriteFacing", {
     name: "F3D.Settings.SpriteFacing.Name",
@@ -356,13 +357,17 @@ Hooks.once("init", () => {
       standee: "F3D.HUD.Facing.standee",
     },
     default: "billboard",
+    onChange: (v) => controller.view?.setSpriteFacing(v),
   });
   game.settings.register(MODULE_ID, "showRoofs", { scope: "client", config: false, type: Boolean, default: true });
   game.settings.register(MODULE_ID, "windowed", {
+    name: "F3D.Settings.Windowed.Name",
+    hint: "F3D.Settings.Windowed.Hint",
     scope: "client",
-    config: false,
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs); the toolbar's window button switches it too
     type: Boolean,
     default: false,
+    onChange: (v) => controller.setWindowed(v, { save: false }),
   });
 
   game.keybindings.register(MODULE_ID, "toggle", {

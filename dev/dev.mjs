@@ -214,6 +214,12 @@ function toggleDoor(id) {
 
 refreshVisibility();
 
+// Stand-ins for Foundry's interface: ?light=1 for its light theme, ?scale=1.25 for its interface
+// scale; devDock is what the toolbar keeps clear of (the self-test puts a fake hotbar there).
+if (params.has("light")) overlay.classList.add("f3d-light");
+if (params.has("scale")) overlay.style.setProperty("--ui-scale", params.get("scale"));
+const devDock = { anchor: null, obstacles: [] };
+
 const hud = createHud(overlay, {
   view,
   t,
@@ -221,11 +227,14 @@ const hud = createHud(overlay, {
   step: 2.5,
   unitLabel: "ft",
   levels: model.levels,
-  initial: { cutMode: params.get("cut") ?? (params.has("cutaway") ? "cutaway" : "up"), showRoofs: true, cameraMode: params.get("camera") ?? "free", spriteFacing: params.get("sprites") ?? "camera" },
+  initial: { cutMode: params.get("cut") ?? (params.has("cutaway") ? "cutaway" : "up"), showRoofs: true, cameraMode: params.get("camera") ?? "free" },
   getWalls: () => model.walls.filter((w) => (w.levelIndex ?? 0) === 0),
   onHeightsChanged: (h) => (model.heights = h),
   onToggleMove: () => interaction?.toggleMoveMode(),
+  canMove: false,
   onToggleAssets: () => assets?.toggle(),
+  onToggleWindowed: () => overlay.classList.toggle("f3d-windowed"),
+  getDock: () => (overlay.classList.contains("f3d-windowed") ? {} : devDock),
 });
 
 // GM asset tool: props become tiles of the dev scene
@@ -286,7 +295,8 @@ interaction = createInteraction(view, {
   canMoveAnywhere: () => !playerView,
   onBlocked: () => (document.getElementById("dev-status").textContent = "Out of range"),
   onMoveModeChange: (on) => hud.setMoveActive(on),
-  onCycleWalls: () => hud.button("cutaway").click(),
+  onMoveAvailable: (on) => hud.setMoveEnabled(on),
+  onCycleWalls: () => hud.cycleWalls(),
   onPing: (point) => view.overlays.ping(point.x, point.y),
   onStepToken: (id, cell) => {
     const r = computeRange(id);
@@ -302,6 +312,11 @@ interaction = createInteraction(view, {
 if (params.has("az")) view.rotateBy(Number(params.get("az")), { animate: false });
 if (params.has("topdown")) hud.button("topDown").click();
 if (params.has("paint")) hud.button("painting").click();
+if (params.has("gm")) hud.button("gm").click();
+if (params.has("assets")) hud.button("assets").click();
+if (params.has("more")) setTimeout(() => hud.button("more").click(), 500); // needs a narrow window
+if (params.has("help")) hud.toggleHelp(true);
+if (params.has("windowed")) hud.button("windowed").click();
 if (params.has("select")) {
   controlled.add(params.get("select"));
   refreshVisibility();
@@ -345,7 +360,7 @@ function select(id) {
   interaction.refresh();
 }
 
-window.__f3d = { view, model, hud, interaction, controlled, assets, select, moveToken, toggleDoor };
+window.__f3d = { view, model, hud, interaction, controlled, assets, select, moveToken, toggleDoor, devDock };
 
 /* --- self test ------------------------------------------------------------------------------- */
 if (params.has("selftest")) {
@@ -433,18 +448,19 @@ async function runSelfTest() {
 
   // 4. paint heights with a 3x3 brush, then undo
   hud.button("painting").click();
-  hud.button("brush").click();
+  hud.button("brush-3").click();
   const h0 = model.heights;
   click(cellScreen(11, 9));
   r.brushPaints9 = model.heights.data.filter((v, i) => v !== h0.data[i]).length === 9;
   hud.button("undo").click();
   r.undoRestores = model.heights.data.every((v, i) => v === h0.data[i]);
+  hud.setBrush(1);
   hud.button("painting").click();
   hud.button("topDown").click();
 
   // 5. walls: up -> cutaway (The Sims: front walls of each room) -> down -> up
   view.resetCamera();
-  hud.button("cutaway").click();
+  hud.cycleWalls();
   await frames(40);
   const cuts = [...view.walls.values()].map((w) => w.cut);
   r.cutawayLowersSome = view.cutMode === "cutaway" && cuts.some((c) => c < 0.5) && cuts.some((c) => c > 0.99);
@@ -456,10 +472,10 @@ async function runSelfTest() {
   // Turning around: walls that were in front are now at the back and come back up
   r.cutawayFollowsCamera = cutB.size > 0 && [...cutA].some((id) => !cutB.has(id)) && [...cutB].some((id) => !cutA.has(id));
   view.rotateBy(-180, { animate: false });
-  hud.button("cutaway").click();
+  hud.cycleWalls();
   await frames(40);
   r.wallsDownAll = view.cutMode === "down" && [...view.walls.values()].every((w) => w.height * w.cut <= view.options.cutawayHeight + 0.02);
-  hud.button("cutaway").click();
+  hud.cycleWalls();
   await frames(40);
   r.cutawayRestores = view.cutMode === "up" && [...view.walls.values()].every((w) => w.cut > 0.95);
   r.capsGoneWhenUp = (view.capMesh?.count ?? 0) === 0;
@@ -781,7 +797,7 @@ async function runSelfTest() {
     const tick = (n) => { for (let i = 0; i < n; i++) view._loop(view._last + 100); };
     controlled.clear();
     refreshVisibility();
-    for (let i = 0; i < 3 && hud.state.cutMode !== "cutaway"; i++) hud.button("cutaway").click();
+    hud.setCutMode("cutaway");
     // the tactics (orthographic) camera: panning keeps the view direction
     const camWas = view.cameraMode;
     view.setCameraMode("tactics");
@@ -894,7 +910,7 @@ async function runSelfTest() {
     r.weatherOnlyOutdoors = view.ambience.weather.shown > 0 && view.ambience.weather.shown < view.ambience.weather.n;
     view.setWeather(null);
     // an open door in a cut wall stays whole
-    for (let i = 0; i < 3 && hud.state.cutMode !== "down"; i++) hud.button("cutaway").click();
+    hud.setCutMode("down");
     view.setCutMode("cutaway");
     const door = model.walls.find((w) => w.id === "w15");
     view.upsertWall({ ...door, ds: 1 });
@@ -902,7 +918,7 @@ async function runSelfTest() {
     for (let i = 0; i < 8; i++) view._loop(view._last + 100);
     r.openDoorStaysWhole = view.walls.get("w15").cut > 0.95;
     view.upsertWall({ ...door });
-    for (let i = 0; i < 3 && hud.state.cutMode !== "up"; i++) hud.button("cutaway").click();
+    hud.setCutMode("up");
   }
 
   // 8p. shadows: on by default, casters and receivers set, off on low quality or by the toggle
@@ -1178,23 +1194,166 @@ async function runSelfTest() {
     view.setWeather(null);
   }
 
-  // 8l. interface: captioned groups, GM drawer, shortcuts panel
+  // 8l. interface: one bar in groups, the Move button, walls and brush in parts, the level list,
+  // the "more" list when room is short, docking, theme and scale, the GM strip, the shortcuts panel
   {
-    const bar = hud.element;
-    r.toolbarGroups = bar.querySelectorAll(".f3d-group[data-label]").length >= 4;
-    r.viewGroupHasWalls = hud.button("cutaway").parentElement !== hud.button("topDown").parentElement && hud.button("move").parentElement === hud.button("help").parentElement;
+    const dock = hud.element;
+    const bar = dock.querySelector(".f3d-bar");
+    const strip = dock.querySelector(".f3d-strip");
+    const named = (b) => getComputedStyle(b.querySelector(".f3d-name")).display !== "none";
+    const setOf = (key) => hud.button(key).closest(".f3d-set")?.dataset.set;
+    r.toolbarOneBar = dock.querySelectorAll(".f3d-bar").length === 1 && [...bar.children].every((c) => c.classList.contains("f3d-set"))
+      && getComputedStyle(bar).flexWrap === "nowrap";
+    r.toolbarOrder = [...bar.children].filter((s) => !s.hidden).map((s) => s.dataset.set).join(" ") === "play camera view gm app";
+    r.toolbarGroups = setOf("move") === "play" && setOf("topDown") === "camera" && setOf("tactics") === "camera" && setOf("rotateLeft") === "camera"
+      && setOf("recenter") === "camera" && setOf("cutaway") === "view" && setOf("showRoofs") === "view" && setOf("level") === "view"
+      && setOf("gm") === "gm" && setOf("help") === "app" && setOf("windowed") === "app";
+    r.spriteButtonGone = !hud.button("spriteFacing");
+    // every picture is drawn by the module (no icon font needed) and no two buttons share one
+    const pics = [...dock.querySelectorAll(".f3d-btn > svg.f3d-ico:first-child")];
+    const drawn = pics.filter((s) => s.parentElement.offsetParent);
+    r.picturesInline = pics.length >= 17 && drawn.length >= 12 && drawn.every((s) => s.getBoundingClientRect().width > 6 && s.getBoundingClientRect().height > 6)
+      && !dock.querySelector("i[class*='fa-']");
+    r.picturesAllDifferent = new Set(pics.map((s) => s.outerHTML)).size === pics.length;
+
+    // Move: the main button, with its name and key; dimmed while there is no token to move
+    const move = hud.button("move");
+    select(null);
+    move.style.transition = "none"; // the dimming is a short fade: read where it ends
+    r.moveNamedWithKey = move.classList.contains("f3d-primary") && named(move) && move.querySelector(".f3d-key")?.textContent === "M"
+      && move.offsetWidth > hud.button("topDown").offsetWidth * 2;
+    r.moveDimmedWithoutToken = move.getAttribute("aria-disabled") === "true" && move.title === t("F3D.HUD.MoveNoToken") && Number(getComputedStyle(move).opacity) < 1;
+    move.style.transition = "";
+    move.click();
+    r.moveDimmedDoesNothing = !interaction.moveMode;
+    select("hero");
+    r.moveReadyWithToken = move.getAttribute("aria-disabled") === "false" && move.title === "Move (M)";
+    move.click();
+    r.moveReadyWorks = interaction.moveMode === "hero" && move.classList.contains("active") && move.getAttribute("aria-pressed") === "true";
+    move.click();
+    select(null);
+
+    // keys: a cap on the button's corner, the key in the tooltip, the plain name for screen readers
+    const cap = (key) => hud.button(key).querySelector(":scope > .f3d-key")?.textContent;
+    r.keyCaps = cap("rotateLeft") === "Q" && cap("rotateRight") === "E" && cap("cutaway") === "C" && !cap("recenter");
+    r.tooltipNamesKey = hud.button("rotateLeft").title === "Rotate left (Q)" && hud.button("rotateLeft").getAttribute("aria-label") === "Rotate left"
+      && hud.button("rotateLeft").getAttribute("aria-keyshortcuts") === "Q" && hud.button("cutaway-down").title === "Walls: Down (C)";
+    r.togglesSayTheirState = hud.button("topDown").getAttribute("aria-pressed") === "false" && hud.button("showRoofs").getAttribute("aria-pressed") === "true";
+
+    // walls and brush: three parts each, the current one lit; a click picks that one
+    const lit = (key) => [...hud.button(key).querySelectorAll(".f3d-btn")].filter((b) => b.classList.contains("active")).map((b) => b.dataset.key).join();
+    const mode0 = hud.state.cutMode;
+    hud.button("cutaway-down").click();
+    r.wallsPartPicksMode = view.cutMode === "down" && hud.state.cutMode === "down" && lit("cutaway") === "cutaway-down" && hud.button("cutaway").dataset.mode === "down";
+    hud.button("cutaway-cutaway").click();
+    r.wallsOnePartLit = view.cutMode === "cutaway" && lit("cutaway") === "cutaway-cutaway" && hud.button("cutaway-cutaway").getAttribute("aria-pressed") === "true"
+      && hud.button("cutaway-up").getAttribute("aria-pressed") === "false";
+    hud.setCutMode(mode0);
+    r.wallsSetFromOutside = view.cutMode === mode0 && lit("cutaway") === `cutaway-${mode0}`;
+    hud.button("brush-5").click();
+    r.brushParts = hud.state.brush === 5 && lit("brush") === "brush-5" && hud.button("brush-5").textContent === "5";
+    hud.setBrush(1);
+
+    // levels: a button with the current level's name and a list that opens above it
+    const level = hud.button("level");
+    const list = dock.querySelector(".f3d-levels");
+    r.levelButtonNamed = level.tagName === "BUTTON" && level.classList.contains("f3d-level") && named(level) && level.value === "all" && !dock.querySelector("select");
+    level.click();
+    r.levelListOpens = !list.hidden && list.querySelectorAll('[role="menuitemradio"]').length === model.levels.length + 1 && level.getAttribute("aria-expanded") === "true"
+      && list.querySelector('[aria-checked="true"]')?.dataset.level === "all" && list.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top;
+    list.querySelector('[data-level="0"]').click();
+    r.levelListPicks = list.hidden && view.levelCutoff === 0 && level.value === "0" && level.textContent.includes(model.levels[0].name) && level.getAttribute("aria-expanded") === "false";
+    level.click();
+    list.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    r.levelListEscCloses = list.hidden;
+    level.click();
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    r.levelListClosesOnPressElsewhere = list.hidden;
+    hud.setLevel("all");
+    r.levelAllAgain = view.levelCutoff === Infinity && level.value === "all";
+
+    // too little room: the last groups go into "more" instead of wrapping, and still work there
+    const w = overlay.getBoundingClientRect();
+    const side = (px) => [{ left: w.left, right: w.left + (w.width - px) / 2, top: w.top, bottom: w.bottom }, { left: w.right - (w.width - px) / 2, right: w.right, top: w.top, bottom: w.bottom }];
+    const more = hud.button("more");
+    const moreList = dock.querySelector(".f3d-more");
+    const barH = bar.offsetHeight;
+    r.wideShowsEverything = hud.state.folded.length === 0 && more.hidden;
+    devDock.obstacles = side(560);
+    hud.layout();
+    const folded = [...hud.state.folded];
+    r.narrowFoldsIntoMore = folded.length > 0 && folded.every((k, i) => k === ["gm", "app", "view", "camera"][i]) && !!more.offsetParent;
+    r.narrowBarStaysOneRow = bar.offsetHeight === barH && bar.offsetWidth <= 560 - 24 && !!move.offsetParent && bar.scrollWidth <= bar.clientWidth;
+    r.foldedStillReachable = folded.every((k) => moreList.querySelector(`:scope > [data-set="${k}"]`)) && !!hud.button("gm") && !hud.button("gm").offsetParent;
+    more.click();
+    r.moreListOpens = !moreList.hidden && !!hud.button("gm").offsetParent && named(hud.button("gm")) && more.getAttribute("aria-expanded") === "true";
+    hud.button("gm").click();
+    r.foldedButtonWorks = dock.classList.contains("f3d-gm-open") && moreList.hidden && document.activeElement === more;
+    more.click();
+    hud.button("gm").click();
+    more.click();
+    more.click();
+    r.moreListCloses = moreList.hidden && !dock.classList.contains("f3d-gm-open");
+    devDock.obstacles = [];
+    hud.layout();
+    r.wideUnfolds = hud.state.folded.length === 0 && more.hidden && hud.button("gm").closest(".f3d-bar") === bar && !!hud.button("help").offsetParent;
+
+    // docking: right above Foundry's hotbar (the self-test fakes one), else at the bottom of the view
+    const mid = w.left + w.width / 2;
+    devDock.anchor = { left: mid - 380, right: mid + 380, top: w.bottom - 76, bottom: w.bottom - 16 };
+    hud.layout();
+    r.dockSitsAboveHotbar = dock.style.bottom === "86px" && dock.style.left === `${Math.round(w.width / 2)}px`;
+    devDock.anchor = { left: mid - 580, right: mid + 180, top: w.bottom - 144, bottom: w.bottom - 16 };
+    hud.layout();
+    r.dockFollowsHotbar = dock.style.bottom === "154px" && dock.style.left === `${Math.round(w.width / 2) - 200}px`;
+    devDock.obstacles = [{ left: w.left, right: w.left + 216, top: w.bottom - 320, bottom: w.bottom }]; // a players list beside the bar
+    hud.layout();
+    r.dockKeepsClearOfSides = dock.style.left === `${Math.round(w.width / 2) - 200}px` && dock.offsetWidth === Math.floor(2 * (w.width / 2 - 200 - 216 - 12));
+    devDock.anchor = null;
+    devDock.obstacles = [];
+    hud.layout();
+    r.dockFallsBackToBottom = dock.style.bottom === "12px" && dock.style.left === `${Math.round(w.width / 2)}px`;
+    r.gapsLetClicksThrough = getComputedStyle(dock).pointerEvents === "none" && getComputedStyle(bar).pointerEvents === "auto";
+
+    // Foundry's light theme and interface scale
+    const dark = [getComputedStyle(bar).backgroundColor, getComputedStyle(dock).color];
+    overlay.classList.add("f3d-light");
+    r.lightThemeRestyles = getComputedStyle(bar).backgroundColor !== dark[0] && getComputedStyle(dock).color !== dark[1];
+    overlay.classList.remove("f3d-light");
+    overlay.style.setProperty("--ui-scale", "1.25");
+    hud.layout();
+    r.scaleFollowsInterface = Math.abs(bar.getBoundingClientRect().height - barH * 1.25) < 1 && dock.offsetWidth === Math.floor((w.width - 2 * 12 * 1.25) / 1.25);
+    overlay.style.removeProperty("--ui-scale");
+    hud.layout();
+
+    // small window: the bar goes to the bottom inside it
+    hud.button("windowed").click();
+    hud.layout();
+    const small = overlay.getBoundingClientRect();
+    r.windowedBarInside = overlay.classList.contains("f3d-windowed") && hud.button("windowed").classList.contains("active") && small.width < w.width
+      && dock.style.bottom === "12px" && dock.offsetWidth <= small.width && bar.offsetWidth <= dock.offsetWidth;
+    hud.button("windowed").click();
+    hud.layout();
+    r.windowedBack = !overlay.classList.contains("f3d-windowed") && hud.state.folded.length === 0;
+
+    // GM: the building strip above the bar, its rare buttons named, the paint hint between the two
     const shown = (key) => !!hud.button(key).offsetParent;
-    const wasOpen = bar.classList.contains("f3d-gm-open");
+    const wasOpen = dock.classList.contains("f3d-gm-open");
     if (wasOpen) hud.button("gm").click();
     r.gmDrawerFolded = !shown("painting");
     hud.button("gm").click();
-    r.gmDrawerOpens = shown("painting") && shown("undo");
+    r.gmDrawerOpens = shown("painting") && shown("undo") && hud.button("painting").closest(".f3d-strip") === strip && strip.nextElementSibling.nextElementSibling === bar;
+    r.buildButtonsNamed = ["assets", "painting", "autoOutside", "autoRooms", "clear"].every((k) => named(hud.button(k))) && !named(hud.button("undo"));
     hud.button("gm").click();
     hud.button("painting").click();
     r.gmDrawerStaysWhilePainting = shown("painting");
+    const hint = dock.querySelector(".f3d-hint");
+    r.paintHintBetweenStripAndBar = !!hint.offsetParent && hint.previousElementSibling === strip && hint.nextElementSibling === bar;
     hud.button("painting").click();
+    r.paintHintGoesAway = !hint.offsetParent && !shown("painting");
     hud.toggleHelp(true);
     r.helpPanel = overlay.querySelectorAll(".f3d-help kbd").length >= 10;
+    r.helpButtonLit = hud.button("help").classList.contains("active");
     hud.toggleHelp(false);
     r.helpPanelCloses = !overlay.querySelector(".f3d-help");
   }
@@ -1205,6 +1364,10 @@ async function runSelfTest() {
     const panel = document.querySelector(".f3d-assets");
     r.assetPanelOpens = !!panel && !panel.hidden && panel.querySelectorAll(".f3d-asset").length >= 30;
     r.assetThumbnails = [...panel.querySelectorAll(".f3d-asset img")].filter((i) => i.src.startsWith("data:image")).length >= 30;
+    // each tile holds its picture and its name (the list scrolls instead of squeezing them), inside the panel
+    const tiles = [...panel.querySelectorAll(".f3d-asset")], grid = panel.querySelector(".f3d-assets-grid");
+    r.assetTilesHoldTheirPictures = tiles.every((b) => b.offsetHeight >= b.querySelector("img").offsetHeight + b.querySelector("span").offsetHeight && b.scrollHeight <= b.clientHeight + 1)
+      && grid.scrollHeight > grid.clientHeight && panel.getBoundingClientRect().bottom <= hud.element.querySelector(".f3d-bar").getBoundingClientRect().top;
     const before = model.tiles.length;
     panel.querySelector('.f3d-asset[data-model="campfire"]').click();
     r.assetPlacingMode = assets.placing === "campfire" && interaction && true;

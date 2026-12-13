@@ -88,7 +88,8 @@ export function createAssetTool(root, view, o) {
     } else if (state.selected) select(null);
   };
   const onKey = (ev) => {
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? "") || document.activeElement?.isContentEditable) return;
+    const focused = document.activeElement;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(focused?.tagName ?? "") || focused?.isContentEditable || focused?.closest?.(".f3d-menu")) return;
     if (ev.code === "Escape" && (state.placing || state.selected)) {
       ev.preventDefault();
       ev.stopImmediatePropagation();
@@ -147,6 +148,11 @@ export function createAssetTool(root, view, o) {
       canvas.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("keydown", onKey, true);
       view.highlightTile(null);
+      // the overlay outlives this tool when the toolbar is rebuilt: leave no placing mode behind
+      if (state.placing) {
+        root.classList.remove("f3d-placing");
+        view.highlightCell(null);
+      }
       panel.remove();
     },
   };

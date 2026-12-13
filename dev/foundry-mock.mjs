@@ -210,6 +210,7 @@ export async function bootMockFoundry({ art }) {
     users: { get: (id) => users.find((u) => u.id === id), filter: (fn) => users.filter(fn) },
     socket: { on: (name, fn) => socket.handlers.set(name, fn), emit: (name, message) => socket.sent.push([name, message]) },
     clipboard: { copyPlainText: async (text) => (clipboard.text = text) },
+    tooltip: { activate: () => {}, deactivate: () => {} },
     version: "13.0-mock",
     release: { generation: 13, version: "13.0-mock" },
     system: { id: "mock-system", version: "1.0" },
