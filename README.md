@@ -10,6 +10,27 @@ toggle on and off.
 - **No build step:** plain ES modules. three.js r187 is vendored in `vendor/three/` (MIT, see `vendor/three/LICENSE`).
 - **Original code:** written from scratch against Foundry's public API and three.js. It is not derived from any other 3D module.
 
+![The demo scene in 3D: the camera turns around the dungeon, the walls are cut away, a door opens and a token walks](dev/screenshots/demo.webp)
+
+**Em português:** [LEIAME.md](LEIAME.md) (guia rápido: instalar, primeiros passos, atalhos e perguntas comuns).
+
+## Quick start
+
+1. **Install.** In Foundry's setup screen, open **Add-on Modules → Install Module**, paste this into **Manifest URL** and click **Install**:
+
+   ```
+   https://github.com/ULTRINH4/foundry-3d-view/releases/latest/download/module.json
+   ```
+
+2. **Enable** *Foundry 3D View* in your world (**Manage Modules**).
+3. **Open the 3D view:** the **cube button** in the Token controls, or **Shift+V**.
+4. **No map with walls yet?** Click **Create demo scene** on the welcome card (it is also in *Configure 3D View → Help*). It builds a small dungeon with walls, doors, windows, lights, heights, tokens and 3D props. Only the GM sees it until it is activated.
+5. **Look around:** drag to move the camera, wheel to zoom, **Q / E** to turn it, **C** to cut or lower the walls.
+6. **Play:** click your token, then click it again (or press **M**) to see where it can go, and click a blue square. Click a door to open it. Press and hold on the ground to ping that spot.
+7. **Bring the players in (GM):** the **Open for players** button on the 3D toolbar, or **Open in 3D for players** in the Scene configuration.
+
+The **?** button on the toolbar lists every shortcut, and the gear opens **Configure 3D View**.
+
 ![Orbit view of the sample scene](dev/screenshots/dev-page-orbit.png)
 
 ![Tactics movement: reachable squares, attack band and path](dev/screenshots/dev-page-fire-emblem.png)
@@ -18,7 +39,9 @@ toggle on and off.
 
 | Feature | Notes |
 |---|---|
-| Toggle the 3D view | **Token controls → cube button**, or the keybinding **Shift+V** (rebindable). There is also an API: `game.modules.get("foundry-3d-view").api.toggle()`. You can switch between full screen and a window (picture-in-picture). |
+| Toggle the 3D view | **Token controls → cube button**, or the keybinding **Shift+V** (rebindable). There is also an API, `game.modules.get("foundry-3d-view").api`: `open()`, `close()`, `toggle()`, `isOpen`, `openSettings()`, `exportModels()`, `createDemoScene()`, `openForPlayers()` and `copyDiagnostics()`. You can switch between full screen and a window (picture-in-picture). |
+| **Demo scene** | **Create demo scene** (GM), on the welcome card and in *Configure 3D View → Help*, builds a ready-made dungeon from files shipped with the module: 25 walls with 3 doors and windows, 4 lights (one of them a flickering camp fire), heights, the Dungeon theme, 28 props and 4 tokens. Each token gets an actor of the game system's default type (heroes owned by everybody, monsters by the GM), kept in their own Actor folder. The scene opens for the GM only: it is **not activated**, so the players stay where they are. Asking again finds the scene already made instead of making another. |
+| **Open for players** | Two ways for the GM to bring the players into the 3D view. **Per scene:** *Open in 3D for players*, in the Scene configuration ("3D view" section), opens the view for each player who arrives at that scene, and for those already there when it is turned on. **Right now:** the **Open for players** button on the 3D toolbar opens it for every player viewing the scene, and tells the GM how many were asked. The GM's own view is never opened this way. A player can close the view again (the scene being drawn again does not reopen it), and can refuse the whole thing with **Let the GM open the 3D view for me** (*Configure 3D View → Camera*). The camera is not shared: each player keeps their own. |
 | Floor | The scene background is a textured ground at the correct scale: grid size, padding and background offset are all applied. |
 | Heights per square | Stored in the scene flag `flags.foundry-3d-view.heights` as `{cols, rows, data[]}`, in grid distance units (the same units as token elevation). Tokens stand on `max(terrain under the token, elevation)`. |
 | GM height tool | **Paint heights**: left-click raises a square, right-click or Shift+click lowers it. The **Brush** can be 1×1, 3×3 or 5×5. **Undo** (also Ctrl+Z) keeps 50 steps. **Auto: raise outside** / **Auto: raise rooms** make a rough first pass from the walls. **Flatten** resets everything to 0. |
@@ -42,18 +65,19 @@ toggle on and off.
 | **3D models (props)** | **Asset tool (GM):** the tree button in the 3D toolbar opens a panel of **33 built-in props** with thumbnails: nature (tree, pine, bush, dead tree, stump, fallen log, flowers, tall grass, rock, boulders, mushrooms, crystals), buildings (fence, well, tent, statue, altar, gravestone, pillar, lamp post) and furniture (crate, barrel, table, chair, bench, chest, bookshelf, bed, banner, bones, campfire, torch stand, car). Pick one and click squares to place it; nature props get a random turn and size, and the **Scatter (3×3)** brush drops several at once. Click a placed prop to select it: **R** turns it, **+ / -** resizes it, **Delete** removes it. A **campfire, torch stand or lamp post** also creates a flickering **Foundry light**, removed with the prop. Each prop is a normal Foundry tile. In the Tile config sheet you can also choose a built-in model or a **custom .glb/.gltf** file. The tile is drawn as that model, filling its footprint and following its rotation, with a height multiplier. Models stand on the terrain and respect fog and lighting. **Export:** the cubes button in the Tiles controls, or `game.modules.get("foundry-3d-view").api.exportModels()`, saves the built-in models as **.glb files** to `foundry-3d-view-models/`, ready to use as assets in Foundry or elsewhere. |
 | **Levels (v14)** | Native scene levels are supported. Each upper level is a floor plane at its elevation, using the level's image; transparent parts stay see-through. Walls, tiles and lights are placed by their `levels`, tokens by their `level`. A wall with no levels sits on the ground. **The 3D view follows the level you are viewing in Foundry.** When you switch level, the floors above it, and their walls and tokens, are hidden. Roofs use the viewed level's top as their height. The **Visible levels** selector starts at the viewed level and can show all levels. Players never see tokens on other levels (v14 gives them no placeable). Editing a level rebuilds the view. The background and scene colour are read from the levels, so the deprecated v14 `Scene#background` / `backgroundColor` / `foregroundElevation` getters are never touched. |
 | Camera | **Free camera:** orbit (left-drag), pan (right-drag), zoom (wheel), animated 45° turns, recenter, and top-down. **Tactics camera (Final Fantasy Tactics style, the default):** an orthographic camera at a fixed 30° elevation on a diagonal, with **animated 90° turns** (toolbar buttons, or **Q/E** with the mouse over the 3D view), wheel zoom, drag to pan (left or middle button) and top-down. Toggle it from the toolbar, or pick the free camera in the settings. Billboard sprites are the default facing. |
-| **Foundry's play tools in 3D** | **Spell areas** (measured templates: circle, cone, ray, rectangle) are drawn on the ground. **Pings** show as expanding rings with a beam, in the user's colour. **Targets:** press **T** over a token (Shift keeps the others), and targeted tokens get a turning reticle in the targeting user's colour. **Names and resource bars** float over the standees, following each token's display mode (client setting). **Door sounds** set in Foundry play as usual. **v14:** when your token changes level, the view follows it (client setting). |
-| **Interface** | The toolbar follows **Foundry's own theme** and is split into captioned groups: **Play** (move mode, shortcuts, settings), **Camera**, **Walls & view**, and a **GM drawer** (wrench) that keeps the building tools folded away until needed. Icons only; names and shortcuts show on hover. The bar fades out of the way while Foundry's Token HUD is open. A **welcome card** with five tips shows the first time each player opens the view, and the **?** button lists every shortcut. All options live in one tabbed window, **Configure 3D View** (Module Settings, or the gear on the toolbar): Camera, Walls & doors, Tokens, Ambience, Movement, Performance. Players only see their own options. |
+| **Foundry's play tools in 3D** | **Spell areas** (measured templates: circle, cone, ray, rectangle) are drawn on the ground. **Pings** show as expanding rings with a beam, in the user's colour. **Ping from 3D:** press and hold still on the ground for half a second, as on the 2D canvas. It is Foundry's own ping, so everyone on the scene sees it, in 2D or in 3D, and Foundry's keys apply: with **Shift** a GM pulls everyone's view to the spot (their 3D camera goes there too), with **Alt** it is an alert. **Targets:** press **T** over a token (Shift keeps the others), and targeted tokens get a turning reticle in the targeting user's colour. **Names and resource bars** float over the standees, following each token's display mode (client setting). **Door sounds** set in Foundry play as usual. **v14:** when your token changes level, the view follows it (client setting). |
+| **Interface** | The toolbar follows **Foundry's own theme** and is split into captioned groups: **Play** (move mode, shortcuts, settings), **Camera**, **Walls & view**, and a **GM drawer** (wrench) that keeps the building tools folded away until needed. Icons only; names and shortcuts show on hover. The bar fades out of the way while Foundry's Token HUD is open. A **welcome card** with five tips shows the first time each player opens the view (for the GM it also offers the demo scene), and the **?** button lists every shortcut. All options live in one tabbed window, **Configure 3D View** (Module Settings, or the gear on the toolbar): Camera, Walls & doors, Tokens, Ambience, Movement, Performance and **Help** (the demo scene, *Copy diagnostics*, and links to the guide and the issue tracker). Players only see their own options. |
 | **Drag ruler** | **Drag one of your tokens** and its reachable squares, the path arrow and the **distance** follow the pointer, as on the 2D canvas; let go on a blue square and it walks there (same rules and turn budget as move mode). Esc cancels. Dragging anywhere else still moves the camera. |
-| **Shadows** | Walls, doors, props, token bases and **the tokens themselves** (the silhouette of the token picture) **cast soft shadows** on the ground and on each other; they soften as the scene gets darker. A token's shadow stays steady while you turn the camera. One shadow map (2048 px on High, 1024 on Medium, off on Low), and a per-player toggle in Ambience. |
-| **Performance** | **Quality presets** per player (Configure 3D View › Performance): **High** (full resolution, every effect), **Medium** (lower resolution, softer shadows, fewer weather particles) and **Low** (resolution capped, no shadows, no texture relief, few particles, no flicker, no wall shading). If the frame rate stays low for a while, the module **suggests a lighter preset** once per session (can be turned off). |
+| **Shadows** | Walls, doors, props, token bases and **the tokens themselves** (the silhouette of the token picture) **cast soft shadows** on the ground and on each other; they soften as the scene gets darker. A token's shadow stays steady while you turn the camera. One shadow map (2048 px on High, 1024 on Medium, off on Low), and a per-player toggle in Ambience. A wall the fog of war still hides casts no shadow, so a tall wall the player has not discovered does not give itself away. |
+| **Performance** | **Quality presets** per player (Configure 3D View › Performance): **High** (full resolution, every effect), **Medium** (lower resolution, softer shadows, fewer weather particles) and **Low** (resolution capped, no shadows, no texture relief, few particles, no flicker, no wall shading). If the frame rate stays low for a while, the module **suggests a lighter preset** once per session (can be turned off). **Graphics context:** if the browser takes the WebGL context away (a driver reset, a laptop waking up), the view says so instead of staying black, draws again when the context comes back, and offers a **Reopen the 3D view** button in case it does not. |
+| **Diagnostics for bug reports** | **Copy diagnostics** (*Configure 3D View → Help*, or `api.copyDiagnostics()`) copies a short text to paste into a bug report: the Foundry, game system and module versions, the browser, the graphics card, the screen size, the state of the 3D view (frame rate, quality, size), how much is on the scene (counts only), this module's settings and the active modules. It has no names (world, scenes, users, tokens) and no file paths: a setting that holds a file shows as `(custom)`. |
 | **Combat & HUDs** | During combat the camera **pans to the combatant whose turn it is**, if you can see it, and a **green pulsing ring** marks it (client setting). Foundry's **combat tracker**, the **Carousel Combat Tracker** (combat-tracker-dock), **Token Action HUD** and other UI stay above the 3D view. **Right-click a token** in 3D to open **Foundry's Token HUD over the 3D standee**; it stays glued to the standee while you move the camera. Right-click an empty square to release. The HUD keeps its **normal size** whatever the 2D zoom behind, with room around the standee. The toolbar is compact: big icons, with Foundry tooltips on hover. An optional **portrait** (client setting, off by default) floats over each standee. |
 | **Combat animations (Sequencer / Automated Animations)** | Effects played through **Sequencer** are **mirrored in 3D** with the same video the 2D effect plays: position, size, rotation, `stretchTo` lines, opacity and sprite-sheet frames. Sequencer is what Automated Animations and many other modules use. Ended effects are removed. Client setting. |
 
 Settings:
 - **World:** wall height, wall look, wall/door/window/glass textures, texture size, wall texture fit, door texture mode, windows with an opening, invisible walls (glass/hidden), walls span their level (v14), height paint step, fog of war in 3D, Foundry lighting in 3D, limit movement to the reachable squares, movement range and attack reach.
-- **Per client:** camera (tactics/free), sprite facing, follow combat turns, combat animations in 3D, portraits over tokens, show grid, wall-base shading, flickering flames, weather in 3D and dust in the air.
-- **Per scene** (Scene configuration, "3D view"): ambience theme, wall/door/window/glass textures, sky colour, dust.
+- **Per client:** camera (tactics/free), sprite facing, follow combat turns, combat animations in 3D, portraits over tokens, show grid, let the GM open the 3D view for me, wall-base shading, flickering flames, weather in 3D, dust in the air, quality and the low frame rate hint.
+- **Per scene** (Scene configuration, "3D view"): open in 3D for players, ambience theme, wall/door/window/glass textures, sky colour, dust.
 The walls mode, roofs and window toggles are remembered per client.
 UI text is in English and pt-BR (`lang/`).
 
@@ -88,13 +112,13 @@ ln -s /path/to/this/repo ~/.local/share/FoundryVTT/Data/modules/foundry-3d-view 
 ln -s /path/to/this/repo ~/Library/Application\ Support/FoundryVTT/Data/modules/foundry-3d-view  # macOS
 ```
 
-You can also copy the folder there instead. Only `module.json`, `scripts/`, `styles/`, `lang/` and `vendor/` are needed at runtime.
+You can also copy the folder there instead. Only `module.json`, `scripts/`, `styles/`, `lang/`, `assets/` and `vendor/` are needed at runtime (`assets/` holds the library pictures and the demo scene).
 Then restart Foundry, enable **Foundry 3D View** in *Manage Modules*, open a scene, and click the cube button in the Token controls.
 
 ## How it was tested
 
-**Real Foundry: `npm run e2e` passes on v14 build 371 (138 checks, CoC7 system), including native levels, wall kinds, half walls, the bulk wall tool, 3D models, the drag ruler and shadows. `tools/foundry-compat.mjs` adds 11 compatibility checks, all passing on v14. v13 (build 351, Ordem Paranormal system) has not been run since the 0.14 release.**
-The script `tools/foundry-e2e.mjs` drives a real Foundry server through headless Edge (playwright-core), using real mouse and keyboard input. Between steps it waits until the 3D view is at rest (textures loaded, camera and tokens stopped, doors and walls done moving) instead of sleeping for a fixed time. It runs in a throwaway data folder, never in your own worlds. It:
+**Real Foundry: `npm run e2e` passes on v14 build 371 (160 checks, CoC7 system), including native levels, wall kinds, half walls, the bulk wall tool, 3D models, the drag ruler, shadows, the demo scene, opening the view for the players and pinging from 3D. `tools/foundry-compat.mjs` adds 11 compatibility checks, all passing on v14. v13 (build 351, Ordem Paranormal system) has not been run since the 0.14 release.**
+The script `tools/foundry-e2e.mjs` drives a real Foundry server through headless Edge (playwright-core), using real mouse and keyboard input. The browser draws on the machine's graphics card (an NVIDIA RTX 4060 here: the whole run takes about 4 minutes). `F3D_GL=software` makes every tool draw in software (SwiftShader) instead: the same on any machine, and about seven times slower for this run. Between steps it waits until the 3D view is at rest (textures loaded, camera and tokens stopped, doors and walls done moving) instead of sleeping for a fixed time. It runs in a throwaway data folder, never in your own worlds. It:
 - creates a world;
 - enables the module (and the system's required modules);
 - builds the sample dungeon as a real scene: walls, doors, actors and tokens, lights, tiles and heights;
@@ -137,6 +161,21 @@ What it covers:
   - opening a door, which reveals the next room in the fog;
   - a locked door staying locked;
   - the GM closing a door and the player's 3D door following.
+- **Demo scene:**
+  - one click on the welcome card makes it, shows it to the GM and keeps the 3D view open;
+  - its walls, doors, tokens, pictures, props and lights line up with the map, and the scene has its heights and the Dungeon look;
+  - every token has an actor of the game system's type: heroes for everybody, monsters for the GM;
+  - asking again finds the same scene, and the player is not taken there.
+- **Open for players:**
+  - marking the scene opens the 3D view of the player on it, and not the GM's;
+  - the scene drawn again does not reopen a view the player closed, and a player arriving at the scene gets the view;
+  - the GM's button opens the player's view and says how many players were asked;
+  - a player who turned the option off is left alone.
+- **Ping from 3D:**
+  - holding the real mouse still on the ground pings that spot through Foundry after half a second, and not before;
+  - a click or a camera drag is not a ping;
+  - the player's 3D view shows the GM's ping, and a pull ping moves its camera to the spot.
+- **Help and diagnostics:** the Help tab with its buttons and links; *Copy diagnostics*, through the window's own button, gives the versions, the graphics card, the frame rate, the settings and the modules, without the world, scene or user names and without the path of a custom texture.
 - **v14 levels:**
   - both levels are read;
   - viewing the ground hides the floor above it, with its wall and token;
@@ -158,6 +197,7 @@ Running it against real Foundry found bugs that the mock could not:
   - Tokens on other levels have no placeable, so falling back to "not hidden" would have leaked them to players.
   - The Wall config body is now a scrollable `.standard-form`, so the 3D texture field goes inside it.
   - The test harness itself had to change: v14 creates worlds through `/create`, and the join form field is `userId`.
+- **A module's messages need the server to know about them.** *Open for players* passed on the mock and failed on the real server. Foundry only passes a module's socket messages on when `module.json` says `"socket": true`, and it reads that when the server starts (or when Foundry itself installs or updates the module). A server started before the line was added dropped the request without a word.
 - It also confirmed real behaviour that the module already handled. Foundry chooses its own padding (`sceneX` was 300, not 200), and the module uses `canvas.dimensions`. In v13, `token.x` changes during the movement animation.
 
 How to run it yourself (Windows, portable Foundry):
@@ -169,13 +209,13 @@ node "<Foundry>/App/resources/app/main.mjs" --dataPath="<testdata>" --port=30013
 $env:FOUNDRY_URL="http://localhost:30013"; $env:FOUNDRY_SYSTEM="ordemparanormal"; npm run e2e
 ```
 
-Foundry v14 needs Node 24: run the installed app's `resources/app/main.mjs` as above, with `FOUNDRY_SYSTEM=CoC7` or any v14 system. (Foundry v13 needs Node 20 to 22 and refuses Node 24; a portable Node 22 works.)
+Foundry v14 needs Node 24: run the installed app's `resources/app/main.mjs` as above, with `FOUNDRY_SYSTEM=CoC7` or any v14 system. (Foundry v13 needs Node 20 to 22 and refuses Node 24; a portable Node 22 works.) Restart the server after changing `module.json` by hand: Foundry reads it when it starts.
 
 Other layers:
-1. **Unit tests** (`npm test`, 170, vitest). They cover the pure logic: coordinates, walls and doors, heights, brush and undo, the auto pass, the terrain mesh, line of sight and fog, the cutaway (rooms, front/back walls, walls hiding tokens), lights, tiles, levels, measurement and the scene model.
+1. **Unit tests** (`npm test`, 197, vitest). They cover the pure logic: coordinates, walls and doors, heights, brush and undo, the auto pass, the terrain mesh, line of sight and fog, the cutaway (rooms, front/back walls, walls hiding tokens), lights, tiles, levels, measurement, the scene model, the demo scene's documents, when the view may open by itself and the diagnostics text.
 2. **Dev page** (`dev/index.html`). The renderer, toolbar and interaction on a generated sample dungeon, with no Foundry needed.
 3. **Mock Foundry harness** (`dev/foundry-mock.html`). The real module runs against fake Foundry globals, as GM, as a player, and with v14-style levels.
-4. **Headless self-tests** (`npm run selftest`, 300 checks over 5 pages). This includes a performance page: a 120×120 map with 2400 walls and 150 tokens loads in about 0.6 s and renders a frame in about 9 ms on SwiftShader.
+4. **Headless self-tests** (`npm run selftest`, 359 checks over 5 pages). They include losing the WebGL context and getting it back, and a performance page: a 120×120 map with 2400 walls and 150 tokens loads in about 0.7 s and renders a frame in about 10 ms on the RTX 4060.
 
 ### Compatibility test (real Foundry + other modules)
 
@@ -189,7 +229,9 @@ Other layers:
 All 11 checks pass on v14.
 
 ### Still unverified
-- **Real GPUs and other systems.** All browser runs used SwiftShader. Only CoC7 (v14) is tested now; Ordem Paranormal (v13) has not been run since the 0.14 release.
+- **Other graphics cards and other systems.** The browser runs now draw on a real graphics card, but only one: an NVIDIA RTX 4060 on Windows (through ANGLE and Direct3D 11). Integrated graphics, AMD and Apple hardware, Linux and macOS are untested. Only CoC7 (v14) is tested now; Ordem Paranormal (v13) has not been run since the 0.14 release.
+- **Losing the graphics context for real.** The recovery is tested with the browser's own switch for it (`WEBGL_lose_context`), not with a driver reset or a laptop waking up.
+- **Open for players with many players.** It is tested with one player session next to the GM's.
 - **v14 levels:** level `visibility.levels` (seeing other levels through a level) and the level `fit`/`scale`/`rotation` texture options are not used. Each level's image is drawn over the whole scene rectangle, offset by `textures.offsetX/Y`.
 - **Floor textures on a real scene without a map.** The test scene has a background image, so the floor texture is only exercised on the dev page.
 
@@ -202,6 +244,8 @@ npm run selftest     # headless browser checks: dev page, mock Foundry (GM, play
 npm run e2e          # end-to-end against a running real Foundry server (see above)
 node tools/foundry-compat.mjs   # compatibility with Sequencer / combat dock / Token HUD (real server)
 npm run screenshot   # renders dev/screenshots/*.png
+npm run demo         # rebuilds the demo scene's files (assets/demo) from the sample scene
+npm run animation    # records dev/screenshots/demo.webp, the animation at the top of this page
 npm run dev          # static server → http://localhost:8173/dev/  (and /dev/foundry-mock.html, /dev/perf.html)
 npm run vendor       # re-copy three.js from node_modules into vendor/three
 npm run build        # dist/foundry-3d-view.zip + dist/module.json for the current version
@@ -209,13 +253,16 @@ npm run release -- 0.3.2   # bump version, commit, tag v0.3.2, push, create the 
 node dev/make-sample.mjs   # regenerate dev/sample-scene.json
 ```
 
-Dev page URL params: `?player=1` (fog and vision on), `?topdown=1`, `?cutaway=1` (The Sims cutaway), `?cut=up|cutaway|down`, `?paint=1`, `?az=<deg>`, `?select=hero&hover=11,5`.
+The browser tools (selftest, e2e, screenshot, demo, animation) draw on the graphics card; set `F3D_GL=software` to draw in software instead, and `BROWSER=<path>` to pick the Chrome or Edge to use.
+
+Dev page URL params: `?player=1` (fog and vision on), `?topdown=1`, `?cutaway=1` (The Sims cutaway), `?cut=up|cutaway|down`, `?paint=1`, `?az=<deg>`, `?select=hero&hover=11,5`, `?scene=demo` (the module's demo scene instead of the sample).
 The page's buttons simulate the Foundry hooks: door update, token move, player view, darkness.
 
 Screenshots (`dev/screenshots/`):
 
 | File | What it shows |
 |---|---|
+| `demo.webp` | The animation at the top of this page: the demo scene on the dev page, recorded by `npm run animation` |
 | `dev-page-orbit.png` | GM orbit view with the roof, balcony and lights |
 | `dev-page-topdown.png` | Top-down view |
 | `dev-page-theme-dungeon.png`, `dev-page-theme-village.png`, `dev-page-theme-scifi.png` | Ambience themes (the scifi one with rain) |
@@ -238,6 +285,7 @@ Screenshots (`dev/screenshots/`):
 | `foundry-real-v14-library.png` | Real Foundry: the texture library window |
 | `foundry-real-v14-wall-config.png` | Real Foundry: the "3D texture" field in the Wall config sheet |
 | `foundry-real-v14-toolbar.png`, `foundry-real-v14-settings.png` | Real Foundry: the toolbar and the "Configure 3D View" window |
+| `foundry-real-v14-demo.png` | Real Foundry: the scene made by "Create demo scene" |
 | `foundry-real-v14-player.png` | Real Foundry: the player view with fog |
 | `foundry-real-v14-player-door.png` | Real Foundry: the player after opening the door from 3D |
 | `foundry-real-v14-foundry-lighting.png`, `foundry-real-v14-gm-token-vision.png` | Real Foundry: lighting sampled from Foundry, and the GM seeing through a token's eyes |
@@ -255,7 +303,7 @@ Screenshots (`dev/screenshots/`):
 
 Run `npm run release -- <version>`. It needs a clean working tree and the `gh` CLI logged in. It:
 1. writes `version`, `manifest`, `download`, `url` and `bugs` into `module.json` (and the version into `package.json`), then commits;
-2. builds `dist/foundry-3d-view.zip`. The zip holds only the runtime files (`module.json` at its root, plus `scripts/`, `styles/`, `lang/`, `assets/`, `vendor/`, `LICENSE` and `README.md`), and its paths use forward slashes so Linux servers can install it;
+2. builds `dist/foundry-3d-view.zip`. The zip holds only the runtime files (`module.json` at its root, plus `scripts/`, `styles/`, `lang/`, `assets/`, `vendor/`, `LICENSE`, `README.md` and `LEIAME.md`), and its paths use forward slashes so Linux servers can install it;
 3. tags `v<version>`, pushes `main` and the tag, and creates the GitHub release with `module.json` and the zip as assets.
 
 Foundry reads `manifest` (`releases/latest/download/module.json`) to look for updates, and `download` (the zip of that exact version) to install. **The repository must be public** for Foundry to download the files.
@@ -277,6 +325,10 @@ scripts/render/view-walls.mjs, view-tokens.mjs, view-terrain.mjs, view-lighting.
                                added to it by core/mixin.mjs
 scripts/render/cutaway-view.mjs  which walls the cutaway lowers each frame (pure parts in core/cutaway.mjs)
 assets/textures/               the library pictures (WebP)
+assets/demo/                   the demo scene: scene.json and its pictures (built by tools/make-demo.mjs)
+scripts/foundry/demo-scene.mjs, open-for-players.mjs, diagnostics.mjs
+                               "Create demo scene", "Open for players" and "Copy diagnostics"; what they decide
+                               is in core/demo-scene.mjs, core/auto-open.mjs and core/diagnostics.mjs
 scripts/render/shaders.mjs     GLSL snippets (fog, sampled lighting, wall UV modes)
 scripts/core/quality.mjs       quality presets + low-FPS detector
 scripts/foundry/settings-menu.mjs  the tabbed "Configure 3D View" window
@@ -285,7 +337,9 @@ scripts/ui/interact.mjs        click to select / move / open doors, hover ruler
 scripts/core/*.mjs             pure logic, unit-tested: coords, heights, walls, terrain, vision, scene-extras, scene-model
 vendor/three/                  three.module.js, three.core.js, OrbitControls.js (import rewritten), LICENSE
 dev/                           dev page, mock Foundry harness, perf page, sample scene, art, screenshots
+tools/                         release, the tests in a browser and on real Foundry, screenshots, the demo scene, the animation
 tests/                         vitest
+LEIAME.md                      the short guide in Portuguese
 ```
 
 Coordinates: one world unit is one grid square. World x = canvas x, world z = canvas y, and y is up.
@@ -296,14 +350,15 @@ The origin is the centre of the scene rect. Vertical values are in grid distance
 - **Fog is per square.** Edges are softened by filtering, but it is not the exact vision polygon.
 - **Lights** are three.js point lights, so they don't cast shadows through walls in 3D. Line of sight and fog are still exact per square.
 - **Cutaway rooms come from the walls.** An enclosed area only counts as a room when it has a door on its edge or a token inside, so blocks of solid rock (common on dungeon maps) are left alone; a sealed, empty secret room is treated the same until someone is in it.
-- **Shadows** come from one sun. Roofs neither cast nor take them, and a wall hidden by fog of war still casts its shadow.
+- **Shadows** come from one sun. Roofs neither cast nor take them.
 - **Upper levels** (v14) are drawn from each level's own image; a level without an image has no floor in 3D, so the floor texture only covers the ground.
 - **Doors and tokens** are separate meshes. That is fine for normal scenes; a map with hundreds of doors adds draw calls.
 - **Not done yet:**
   - token rings / dynamic ring art;
   - a sloped stair or ramp tool;
-  - pinging and drawing spell areas from inside the 3D view (they are made in 2D and shown in 3D).
+  - drawing spell areas from inside the 3D view (they are made in 2D and shown in 3D);
+  - sharing the GM's camera with the players (*Open for players* opens the view, each player keeps their own camera).
 
 ## License
 
-MIT for this module's code (see `LICENSE`). The pictures in `assets/textures` were generated with AI (Google Antigravity CLI) for this module and are released under the same terms. three.js is MIT, © three.js authors (`vendor/three/LICENSE`).
+MIT for this module's code (see `LICENSE`). The pictures in `assets/textures` were generated with AI (Google Antigravity CLI) for this module and are released under the same terms. The demo scene's pictures (`assets/demo`) are drawn by this module's own code (`dev/art.mjs`). three.js is MIT, © three.js authors (`vendor/three/LICENSE`).

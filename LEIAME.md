@@ -1,0 +1,107 @@
+# Foundry 3D View: guia rápido
+
+Este módulo mostra a cena atual do Foundry VTT em 3D, no estilo dos RPGs táticos: o mapa vira o
+chão, as paredes ganham altura, as portas abrem e fecham, e os tokens ficam de pé sobre o mapa.
+A cena 2D continua como está: a visão 3D é uma camada por cima, que você abre e fecha quando quiser.
+
+Este é um guia curto, em português. A descrição completa de cada recurso está no
+[README](README.md) (em inglês).
+
+- **Foundry:** testado no v14. O código de compatibilidade com o v13 continua no módulo, mas o v13 não é mais testado.
+- **Cenas:** grade quadrada ou sem grade. Grade hexagonal ainda não funciona.
+- **Sistema de jogo:** qualquer um. O módulo não depende do sistema.
+
+## Instalar
+
+1. Na tela de configuração do Foundry, abra **Add-on Modules → Install Module**.
+2. Cole este endereço em **Manifest URL** e clique em **Install**:
+
+   ```
+   https://github.com/ULTRINH4/foundry-3d-view/releases/latest/download/module.json
+   ```
+
+3. Entre no seu mundo e ative **Foundry 3D View** em **Manage Modules**.
+
+O Foundry passa a avisar quando sair uma versão nova (botão **Update**).
+
+## Primeiros passos
+
+1. **Abra a visão 3D:** nos controles de token (barra da esquerda), clique no botão do **cubo**. Ou aperte **Shift+V**.
+2. **Ainda não tem um mapa com paredes?** No cartão de boas-vindas, clique em **Criar cena de demonstração**. O módulo monta uma pequena masmorra com paredes, portas, janelas, luzes, alturas, tokens e objetos 3D. Só o Mestre vê essa cena até ativá-la. O mesmo botão fica em **Configurar Visão 3D › Ajuda**.
+3. **Olhe em volta:** arraste para mover a câmera, use a roda do mouse para o zoom e **Q** / **E** para girar.
+4. **Mova um token:** clique no seu token para selecionar. Clique nele de novo (ou aperte **M**) para ver até onde ele vai: os quadrados azuis. Clique em um quadrado azul e o token anda até lá. Também dá para arrastar o token.
+5. **Abra uma porta:** clique nela.
+6. **As paredes atrapalham?** A tecla **C** alterna entre paredes erguidas, cortadas e baixas.
+7. **Chame a atenção para um ponto:** segure o clique parado no chão por meio segundo. É o mesmo sinal (ping) do Foundry: todos na cena veem.
+
+A barra de botões fica embaixo, no centro. Passe o mouse sobre um botão para ver o nome dele.
+O botão **?** lista todos os atalhos, e a engrenagem abre as configurações.
+
+## Para o Mestre
+
+- **Levar os jogadores para a visão 3D.** Há duas formas:
+  - o botão **Abrir para os jogadores**, na barra da visão 3D, abre a visão na hora para os jogadores que estão na cena;
+  - a opção **Abrir em 3D para os jogadores**, na configuração da cena (seção **Visão 3D**), abre a visão para cada jogador que chega àquela cena.
+
+  O jogador pode fechar a visão quando quiser. Quem preferir decidir sempre sozinho desliga **Deixar o Mestre abrir a visão 3D para mim** em **Configurar Visão 3D › Câmera**.
+- **Alturas do terreno.** Abra as **Ferramentas do mestre** (chave inglesa) e escolha **Pintar alturas**: o clique eleva um quadrado; o botão direito, ou Shift+clique, rebaixa. **Desfazer** é Ctrl+Z.
+- **Aparência da cena.** Na configuração da cena, a seção **Visão 3D** tem os temas de ambientação (Masmorra, Taverna, Castelo, Caverna, Vila, Mansão, Nave sci-fi). Um clique define paredes, portas, janelas, céu e poeira.
+- **Texturas e alturas por parede.** A ficha de configuração de cada parede tem os campos **Textura 3D** e **Altura 3D** (0,5 é uma meia parede). Para mudar várias de uma vez, selecione as paredes e use o botão do rolo de pintura nos controles de parede.
+- **Objetos 3D.** Nas Ferramentas do mestre, o botão da árvore abre 33 objetos prontos (árvores, móveis, barris, fogueira…). Escolha um e clique nos quadrados. Com um objeto selecionado: **R** gira, **+ / −** muda o tamanho, **Delete** apaga.
+- **Níveis (v14).** A visão 3D acompanha o nível que você está vendo no Foundry.
+
+## Atalhos
+
+Os atalhos valem com o mouse sobre a visão 3D.
+
+| Tecla ou gesto | O que faz |
+|---|---|
+| **Shift+V** | Abre ou fecha a visão 3D |
+| **Arrastar** | Move a câmera (fora do seu token) |
+| **Roda do mouse** | Zoom |
+| **Q / E** | Gira a câmera |
+| **C** | Paredes: erguidas / cortadas / baixas |
+| **Clique no token** | Seleciona. Clique de novo para entrar no modo de movimento |
+| **M** | Modo de movimento do token selecionado |
+| **W A S D / setas** | Anda com o token um quadrado (ou move o cursor no modo de movimento), conforme a tela |
+| **Enter** | Anda até o cursor |
+| **Esc** | Sai do modo de movimento |
+| **Arrastar um token** | Régua de arrasto: mostra os quadrados, o caminho e a distância; solte para andar até lá |
+| **Clique em uma porta** | Abre ou fecha |
+| **Segurar o clique no chão** | Sinaliza aquele ponto para todos. Mestre com Shift: leva a visão de todos até lá |
+| **T** | Marca como alvo o token sob o ponteiro (Shift mantém os outros) |
+| **Botão direito no seu token** | Abre o Token HUD do Foundry (e a escolha da Base 3D) |
+| **Botão direito fora de um token** | Solta a seleção |
+| **R · + / − · Delete** | Mestre, com um objeto 3D selecionado: girar, redimensionar, apagar |
+
+## Configurações
+
+Tudo fica em uma janela só, **Configurar Visão 3D**: pela engrenagem na barra da visão 3D ou em
+**Configure Settings**. As abas são Câmera, Paredes e portas, Tokens, Ambiente, Movimento,
+Desempenho e Ajuda. Os jogadores veem só as opções que valem para eles.
+
+## Perguntas comuns
+
+**Não encontro o botão do cubo.**
+Ele fica nos controles de token, o primeiro grupo da barra da esquerda. O atalho **Shift+V** faz o mesmo. Se a cena tiver grade hexagonal, a visão 3D não abre: por enquanto ela só funciona com grade quadrada ou sem grade.
+
+**A visão 3D está lenta.**
+Em **Configurar Visão 3D › Desempenho**, troque a qualidade para **Média** ou **Baixa**. Na aba **Ambiente** você também pode desligar sombras, clima e poeira. Quando a taxa de quadros fica baixa por um tempo, o próprio módulo sugere uma qualidade mais leve.
+
+**A tela 3D ficou vazia, com um aviso sobre o contexto gráfico.**
+O navegador pausou o desenho 3D. Isso acontece, por exemplo, quando o driver de vídeo reinicia ou o notebook volta da suspensão. Normalmente a visão volta sozinha em instantes. Se não voltar, clique em **Reabrir a visão 3D**.
+
+**Os jogadores veem o mesmo que eu?**
+Não. Cada jogador vê o que o token dele vê, com névoa de guerra, como no 2D. O Mestre vê tudo, a não ser que selecione um token com visão.
+
+**O módulo muda a minha cena?**
+A cena 2D não muda. O módulo guarda só o que é dele: as alturas dos quadrados, o tema e as texturas da cena, a textura e a altura de cada parede, a base de cada token. Os objetos 3D são tiles comuns do Foundry.
+
+**Funciona com o meu sistema de jogo?**
+Sim. O módulo usa só o que é do próprio Foundry (cena, paredes, tokens, luzes). Os testes automáticos rodam com o sistema Call of Cthulhu 7ª edição no Foundry v14.
+
+**Meu mapa não tem paredes. Funciona?**
+Funciona: o mapa vira o chão e os tokens ficam de pé sobre ele. Você pode pintar alturas e colocar objetos 3D. As paredes do Foundry é que criam as paredes em 3D.
+
+**Como relato um problema?**
+Abra **Configurar Visão 3D › Ajuda** e clique em **Copiar diagnóstico**. Ele copia as versões do Foundry, do sistema e do módulo, o navegador, a placa de vídeo, a taxa de quadros, as opções do módulo e os módulos ativos. Não copia nomes (mundo, cenas, usuários, tokens) nem caminhos de arquivos. Depois abra um relato em <https://github.com/ULTRINH4/foundry-3d-view/issues>, cole o diagnóstico e conte o que aconteceu. Pode escrever em português.
