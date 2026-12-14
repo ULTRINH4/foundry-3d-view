@@ -63,6 +63,9 @@ export function createAssetTool(root, view, o) {
     if (!state.placing || ev.buttons) return;
     view.highlightCell(view.pickCell(ev.clientX, ev.clientY));
   };
+  // A click this tool uses is marked with preventDefault (interact.mjs then leaves it alone), never
+  // stopped: the orbit controls listen for pointerup on the document, and without it they go on
+  // turning the camera with the mouse after the button is let go.
   const onUp = (ev) => {
     if (!down || o.isBusy?.()) return (down = null);
     const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
@@ -70,7 +73,7 @@ export function createAssetTool(root, view, o) {
     down = null;
     if (moved > 4) return;
     if (state.placing) {
-      ev.stopImmediatePropagation();
+      ev.preventDefault();
       if (btn === 2) return setPlacing(null);
       if (btn !== 0) return;
       const cell = view.pickCell(ev.clientX, ev.clientY);
@@ -83,7 +86,7 @@ export function createAssetTool(root, view, o) {
     }
     const id = view.pickTile(ev.clientX, ev.clientY);
     if (id) {
-      ev.stopImmediatePropagation();
+      ev.preventDefault();
       select(id === state.selected ? null : id);
     } else if (state.selected) select(null);
   };

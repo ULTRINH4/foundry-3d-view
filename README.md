@@ -219,7 +219,7 @@ Other layers:
 1. **Unit tests** (`npm test`, 213, vitest). They cover the pure logic: coordinates, walls and doors, heights, brush and undo, the auto pass, the terrain mesh, line of sight and fog, the cutaway (rooms, front/back walls, walls hiding tokens), lights, tiles, levels, measurement, the scene model, the demo scene's documents, when the view may open by itself, the diagnostics text, and the toolbar's layout (where it docks, what folds away).
 2. **Dev page** (`dev/index.html`). The renderer, toolbar and interaction on a generated sample dungeon, with no Foundry needed.
 3. **Mock Foundry harness** (`dev/foundry-mock.html`). The real module runs against fake Foundry globals, as GM, as a player, and with v14-style levels.
-4. **Headless self-tests** (`npm run selftest`, 459 checks over 5 pages). They include losing the WebGL context and getting it back, and a performance page: a 120×120 map with 2400 walls and 150 tokens loads in about 0.7 s and renders a frame in about 10 ms on the RTX 4060.
+4. **Headless self-tests** (`npm run selftest`, 466 checks over 5 pages). They include losing the WebGL context and getting it back, and a performance page: a 120×120 map with 2400 walls and 150 tokens loads in about 0.7 s and renders a frame in about 10 ms on the RTX 4060.
 
 ### Compatibility test (real Foundry + other modules)
 

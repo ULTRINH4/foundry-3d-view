@@ -276,7 +276,7 @@ export function createInteraction(view, o) {
       return dragDrop();
     }
     endDrag();
-    if (!down || o.isBusy()) return (down = null);
+    if (!down || ev.defaultPrevented || o.isBusy()) return (down = null); // prevented: the asset tool used this click
     const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
     const btn = down.button;
     down = null;

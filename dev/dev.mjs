@@ -388,7 +388,7 @@ async function runSelfTest() {
     return { x: b.left + ((p.x + 1) / 2) * b.width, y: b.top + ((1 - p.y) / 2) * b.height };
   };
   const pointer = (type, { x, y }, button = 0) => canvas.dispatchEvent(new PointerEvent(type, {
-    clientX: x, clientY: y, button, buttons: 0, pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true,
+    clientX: x, clientY: y, button, buttons: 0, pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true, cancelable: true,
   }));
   const click = (pt, button = 0) => {
     pointer("pointerdown", pt, button);
@@ -1389,6 +1389,38 @@ async function runSelfTest() {
     key("Delete");
     await new Promise((ok) => setTimeout(ok, 30));
     r.assetDeleted = !model.tiles.some((tl) => tl.id === placed.id) && !view.tiles.has(placed.id) && !view._tileBox;
+    // the same with real clicks: the click is the tool's alone, and the camera lets go of the mouse after it
+    {
+      const spotCell = { col: 20, row: 3 };
+      view.resetCamera({ x: model.grid.sceneX + (spotCell.col + 0.5) * model.grid.size, y: model.grid.sceneY + (spotCell.row + 0.5) * model.grid.size });
+      await frames(60);
+      const spot = cellScreen(spotCell.col, spotCell.row);
+      const cameraLetGo = async () => {
+        const was = view.camera.position.clone();
+        pointer("pointermove", { x: spot.x + 60, y: spot.y + 20 });
+        pointer("pointermove", { x: spot.x + 120, y: spot.y + 40 });
+        await frames(5);
+        return view.camera.position.distanceTo(was) < 1e-6;
+      };
+      const count = model.tiles.length;
+      select("hero");
+      assets.setPlacing("campfire");
+      click(spot);
+      const prop = model.tiles[model.tiles.length - 1];
+      r.assetClickPlaces = model.tiles.length === count + 1 && prop.model === "campfire";
+      r.assetClickFreesCamera = await cameraLetGo();
+      click(spot, 2);
+      r.assetRightClickStopsPlacing = !assets.placing && controlled.has("hero");
+      r.assetRightClickFreesCamera = await cameraLetGo();
+      const onProp = screenOf(new THREE.Box3().setFromObject(view.tiles.get(prop.id).group).getCenter(new THREE.Vector3()));
+      const pings = view.overlays.pings.length;
+      click(onProp);
+      r.assetClickSelects = assets.state.selected === prop.id && controlled.has("hero");
+      await new Promise((ok) => setTimeout(ok, 600)); // before any move: moving would call the ping off
+      r.assetSelectIsNotAPing = view.overlays.pings.length === pings;
+      r.assetSelectFreesCamera = await cameraLetGo();
+      key("Delete");
+    }
     hud.button("assets").click();
     r.assetPanelCloses = panel.hidden && !assets.placing;
   }
