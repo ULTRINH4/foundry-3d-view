@@ -1560,6 +1560,77 @@ const visionRes = await gm.evaluate(async (ids) => {
 }, ids);
 check("darkvision in a dark room: the token's surroundings are visible in 3D", visionRes.heroCell === 2 && visionRes.near === 2, JSON.stringify(visionRes));
 check("tremorsense: a token felt through the walls shows as a silhouette (like Foundry's detection filter)", visionRes.foundryDetected && visionRes.goblinDetected && visionRes.goblinShown, JSON.stringify(visionRes));
+
+// The light on the tokens: the same colours as Foundry's 2D canvas, measured on the pictures (a torch,
+// a coloured light, a dark room, and what a token with darkvision sees).
+const lightRes = await gm.evaluate(async (ids) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const c = game.modules.get("foundry-3d-view").api._controller, v = c.view, scene = canvas.scene, R = canvas.app.renderer, g = v.grid;
+  const mage = scene.tokens.get(ids.tokens.mage); // shown as a picture (the hero wears a 3D model by now)
+  const saved = { darkness: scene.environment?.darknessLevel ?? scene.darkness, sight: mage.sight.toObject?.() ?? { ...mage.sight },
+    lights: scene.lights.map((l) => ({ _id: l.id, hidden: l.hidden })), tokenLights: scene.tokens.map((t) => ({ _id: t.id, light: t.light.toObject() })) };
+  const topWas = v.topDown;
+  const button = () => document.querySelector('.f3d-btn[data-key="topDown"]').click();
+  if (!topWas) button();
+  // The colour on screen in 2D, on the body of the token's picture (the whole canvas, without its interface).
+  const in2D = (doc) => {
+    const shown = canvas.interface.visible;
+    canvas.interface.visible = false;
+    const rt = PIXI.RenderTexture.create({ width: R.screen.width, height: R.screen.height, resolution: 1 });
+    R.render(canvas.stage, { renderTexture: rt, clear: true, skipUpdateTransform: true });
+    canvas.interface.visible = shown;
+    const p = canvas.stage.worldTransform.apply({ x: doc.x + (doc.width * g.size) / 2, y: doc.y + doc.height * g.size * 0.8 });
+    const px = R.extract.pixels(rt, new PIXI.Rectangle(Math.round(p.x), Math.round(p.y), 1, 1));
+    rt.destroy(true);
+    return [...px.slice(0, 3)];
+  };
+  // ... and in 3D, on the same place of the picture.
+  const in3D = (doc) => {
+    const tok = v.tokens.get(doc.id), gl = v.renderer.getContext(), px = new Uint8Array(4);
+    v.renderer.render(v.scene, v.camera);
+    const p = tok.card.localToWorld(tok.card.position.clone().set(0, 0.2, 0)).project(v.camera);
+    gl.readPixels(Math.round(((p.x + 1) / 2) * gl.drawingBufferWidth), Math.round(((p.y + 1) / 2) * gl.drawingBufferHeight), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [...px.slice(0, 3)];
+  };
+  const measure = async (doc) => {
+    v.resetCamera({ x: doc.x + (doc.width * g.size) / 2, y: doc.y + (doc.height * g.size) / 2 });
+    await wait(2500);
+    const a = in2D(doc), b = in3D(doc);
+    return { two: a, three: b, off: Math.max(...a.map((x, i) => Math.abs(x - b[i]))) };
+  };
+  const out = {};
+  canvas.tokens.releaseAll();
+  await scene.update({ "environment.darknessLevel": 0.5 });
+  await scene.updateEmbeddedDocuments("AmbientLight", scene.lights.map((l) => ({ _id: l.id, hidden: true })));
+  await scene.updateEmbeddedDocuments("Token", scene.tokens.map((t) => ({ _id: t.id, "light.dim": 0, "light.bright": 0 })));
+  await wait(2500);
+  out.dusk = await measure(mage);
+  await mage.update({ light: { dim: 20, bright: 10, color: "#ff9329", alpha: 0.4, animation: { type: null } } });
+  out.torch = await measure(mage);
+  await mage.update({ light: { color: "#2060ff", alpha: 0.5 } });
+  out.blue = await measure(mage);
+  await mage.update({ light: { dim: 0, bright: 0 } });
+  await scene.update({ "environment.darknessLevel": 1 });
+  out.night = await measure(mage);
+  await mage.update({ sight: { enabled: true, range: 60, visionMode: "darkvision" } });
+  canvas.tokens.get(mage.id).control({ releaseOthers: true });
+  out.darkvision = await measure(mage);
+  canvas.tokens.releaseAll();
+  await mage.update({ sight: saved.sight });
+  await scene.update({ "environment.darknessLevel": saved.darkness ?? 0 });
+  await scene.updateEmbeddedDocuments("AmbientLight", saved.lights);
+  await scene.updateEmbeddedDocuments("Token", saved.tokenLights);
+  if (!topWas) button();
+  v.resetCamera();
+  await wait(2000);
+  return out;
+}, ids).catch((e) => ({ error: String(e) }));
+const lightInfo = JSON.stringify(lightRes);
+check("token colours at dusk: 3D the same as 2D", lightRes.dusk?.off <= 8, lightInfo);
+check("token colours by a torch: 3D the same as 2D, not washed out", lightRes.torch?.off <= 20, lightInfo);
+check("token colours in a blue light: 3D the same as 2D", lightRes.blue?.off <= 20, lightInfo);
+check("token in a dark room: dark like in 2D, but still to be found", lightRes.night && Math.max(...lightRes.night.three) < 75 && Math.max(...lightRes.night.three) >= Math.max(...lightRes.night.two), lightInfo);
+check("token with darkvision in a dark room, next to a wall: 3D the same as 2D", lightRes.darkvision?.off <= 20, lightInfo);
 check("tile with an exported .glb (custom model) loaded and rendered", models.custom, JSON.stringify(models));
 
 check("GM sees the hidden token as a ghost", await gm.evaluate((id) => {

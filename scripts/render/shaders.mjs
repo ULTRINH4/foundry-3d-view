@@ -43,32 +43,74 @@ uniform sampler2D f3dLightMap;
 uniform sampler2D f3dColorMap;
 uniform float f3dLightOn;
 uniform float f3dUnlit;
+uniform vec4 f3dAmbience;
+uniform vec3 f3dAmbienceTint;
+uniform vec4 f3dTokenAt;
 ${FOG_LOOKUP}
-// Foundry lighting. Light map: rgb = light factor (multiplied, like Foundry's illumination layer),
-// a = seen only by vision (darkvision greys). Colour map: coloured light added with a screen blend.
-vec3 f3dApplyLightK(vec3 c, float k);
-vec3 f3dApplyLight(vec3 c) {
-  return f3dApplyLightK(c, 1.0);
+// Foundry lighting, with Foundry's own sum (its 2D canvas works on screen colours, so this does too,
+// not on three.js's linear ones, where the same numbers would wash dark colours out):
+//   colour * light + coloured light * how bright the colour is.
+// Light map: rgb = light factor, a = seen only by vision (darkvision greys). Colour map: the lights'
+// plain colours. token: never too dark to find, and strong light never washes its art out.
+vec3 f3dToScreen(vec3 c) {
+  c = max(c, 0.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
-// k scales Foundry's coloured light (screen blend): walls and doors use less of it, so a strong
-// torch tints their texture instead of washing it out.
-vec3 f3dApplyLightK(vec3 c, float k) {
-  if (f3dLightOn < 0.5) return c;
-  vec2 uv = f3dFogUV();
+vec3 f3dToLinear(vec3 c) {
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+float f3dMax(vec3 c) {
+  return max(c.r, max(c.g, c.b));
+}
+// The scene's ambience (Foundry's scene settings, day and night), applied to the picture before the
+// lights. f3dAmbience: x = brightness, y = saturation, z = shadows, w = tint strength.
+vec3 f3dApplyAmbience(vec3 c) {
+  const vec3 W = vec3(0.2126, 0.7152, 0.0722);
+  if (f3dAmbience.z > 0.0) c *= min(dot(c * c, W) / f3dAmbience.z, 1.0);
+  c = min(c * f3dAmbience.x, 1.0);
+  if (f3dAmbience.y == 0.0 && f3dAmbience.w <= 0.0) return c;
+  c = f3dToLinear(c);
+  c = clamp(mix(vec3(dot(c, W)), c, 1.0 + f3dAmbience.y), 0.0, 1.0);
+  if (f3dAmbience.w > 0.0) {
+    float t = clamp(dot(f3dAmbienceTint, W), 0.001, 0.999), l = dot(c, W);
+    c = mix(c, l < t ? f3dAmbienceTint * (l / t) : mix(f3dAmbienceTint, vec3(1.0), (l - t) / (1.0 - t)), f3dAmbience.w);
+  }
+  return f3dToScreen(c);
+}
+// A place on a token, kept that many squares inside the squares it stands on.
+vec2 f3dTokenUV(float inset) {
+  vec2 room = max(f3dTokenAt.zw - inset, 0.0);
+  return (clamp(vF3dWorld.xz, f3dTokenAt.xy - room, f3dTokenAt.xy + room) - f3dFogMin) / f3dFogSize;
+}
+vec3 f3dApplyLight(vec3 col, bool token) {
+  if (f3dLightOn < 0.5) return col;
+  vec2 uv = token ? f3dTokenUV(0.25) : f3dFogUV();
   bool outside = uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0;
   vec4 lv = outside ? vec4(vec3(f3dUnlit), 0.0) : texture2D(f3dLightMap, uv);
   vec3 colr = outside ? vec3(0.0) : texture2D(f3dColorMap, uv).rgb;
-  vec3 lit = c * lv.rgb;
-  if (lv.a > 0.5) {
-    // Darkvision: visible without light shows in greys, like Foundry's vision modes.
-    float lum = dot(c, vec3(0.299, 0.587, 0.114));
-    lit = mix(vec3(lum) * 0.62, lit, smoothstep(0.15, 0.6, dot(lv.rgb, vec3(0.3333))));
+  vec3 c = f3dApplyAmbience(f3dToScreen(col));
+  float lum = sqrt(dot(c * c, vec3(0.2126, 0.7152, 0.0722))); // Foundry's perceived brightness
+  float seen = smoothstep(0.15, 0.6, dot(lv.rgb, vec3(0.3333))); // real light on it, for darkvision
+  if (token) {
+    lv.rgb = max(lv.rgb, vec3(0.38));
+    // one torch passes whole; several lights on top of each other do not turn the art white
+    colr *= min(1.0, 0.8 / max(sqrt(dot(colr * colr, vec3(0.2126, 0.7152, 0.0722))), 0.001));
   }
-  return 1.0 - (1.0 - lit) * (1.0 - colr * k);
+  vec3 lit = c * lv.rgb;
+  // Darkvision: visible without light shows in greys, like Foundry's vision modes.
+  if (lv.a > 0.5) lit = mix(vec3(lum) * 0.8, lit, seen);
+  lit += colr * lum;
+  if (token) {
+    // Where 2D would clip to white, ease into it (half way): shades and hue remain.
+    float top = f3dMax(lv.rgb + colr), m = f3dMax(lit), d = m - 0.7;
+    if (top > 1.0 && d > 0.0) lit = mix(min(lit, 1.0), lit * (0.7 + d / (1.0 + d * (1.0 / 0.3 - 1.0 / (top - 0.7)))) / m, 0.6);
+  }
+  return f3dToLinear(min(lit, 1.0));
 }
-vec3 f3dApplyFog(vec3 c) {
+vec3 f3dApplyFog(vec3 c, bool token) {
   if (f3dFogOn < 0.5) return c;
   float v = f3dFogValue();
+  if (token) v = max(v, texture2D(f3dFogMap, f3dTokenUV(0.5)).r);
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
   vec3 explored = vec3(lum) * 0.5;
   vec3 col = mix(explored, c, smoothstep(0.6, 0.95, v));

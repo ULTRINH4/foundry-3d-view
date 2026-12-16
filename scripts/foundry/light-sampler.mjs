@@ -5,12 +5,16 @@
  *
  *  - illumination: Foundry composites `canvas.effects.illumination` over the scene with MULTIPLY,
  *    so rendering it over white gives the light factor per pixel;
- *  - coloration:   `canvas.effects.coloration` is the coloured light added on top;
+ *  - coloration:   `canvas.effects.coloration` is the coloured light added on top. Foundry tints each
+ *    spot by how bright the picture under it is; it is read here without that (the light's plain
+ *    colour), and the 3D view does it for whatever stands there: a dark token stays dark;
  *  - vision:       `canvas.masks.vision.renderTexture` (red channel) is what the user can see.
  *
  * All three are screen-space, so while the 3D view covers the screen the 2D view is framed on the
  * whole scene; each sample downsizes them to a small grid (k samples per square) and reads it back.
  */
+import { ambienceAt } from "../core/lighting.mjs";
+
 export class FoundryLightSampler {
   constructor() {
     this.k = 2;
@@ -25,6 +29,12 @@ export class FoundryLightSampler {
   /** Is the API we need available on this Foundry version? */
   static supported() {
     return !!(canvas?.app?.renderer?.extract && canvas.effects?.illumination && canvas.masks?.vision?.renderTexture && globalThis.PIXI?.RenderTexture);
+  }
+
+  /** The scene's ambience now (day/night tint and brightness of the whole picture). */
+  static ambience() {
+    const filter = canvas.primary?._ambienceFilter;
+    return ambienceAt(filter?.enabled ? filter.uniforms : null, canvas.environment?.darknessLevel ?? 0);
   }
 
   /** Frame the (hidden) 2D view on the whole scene so every square is on screen. */
@@ -78,8 +88,24 @@ export class FoundryLightSampler {
   }
 
   /**
+   * Make the coloured lights draw their plain colour, not mixed with the map under them (Foundry's
+   * "coloration technique" 0). Returns a function that puts everything back.
+   */
+  _plainColours(layer) {
+    const undo = [];
+    for (const mesh of layer.children) {
+      const u = mesh.shader?.uniforms;
+      if (!u || !("technique" in u)) continue;
+      const { technique, primaryTexture } = u;
+      undo.push(() => Object.assign(u, { technique, primaryTexture }));
+      Object.assign(u, { technique: 0, primaryTexture: PIXI.Texture.WHITE });
+    }
+    return () => undo.forEach((fn) => fn());
+  }
+
+  /**
    * Sample everything for a grid of `cols × rows` squares.
-   * @returns {{w:number,h:number,k:number,illum:Uint8Array,color:Uint8Array,vision:Uint8Array}|null}
+   * @returns {{w:number,h:number,k:number,illum:Uint8Array,color:Uint8Array,vision:Uint8Array,ambience:object}|null}
    */
   sample(cols, rows) {
     if (!FoundryLightSampler.supported()) return null;
@@ -96,13 +122,18 @@ export class FoundryLightSampler {
     R.render(canvas.effects.illumination, { renderTexture: ill, clear: false, skipUpdateTransform: true });
     white.destroy();
     const col = this._rt("_colorRT", sw, sh, res);
-    R.render(canvas.effects.coloration, { renderTexture: col, clear: true, skipUpdateTransform: true });
+    const restore = this._plainColours(canvas.effects.coloration);
+    try {
+      R.render(canvas.effects.coloration, { renderTexture: col, clear: true, skipUpdateTransform: true });
+    } finally {
+      restore();
+    }
     const illum = this._sampleTexture(ill, w, h);
     const color = this._sampleTexture(col, w, h);
     const visionPx = this._sampleTexture(canvas.masks.vision.renderTexture, w, h);
     const vision = new Uint8Array(w * h);
     for (let i = 0; i < vision.length; i++) vision[i] = visionPx[i * 4] > 127 ? 1 : 0;
-    return { w, h, k: this.k, illum, color, vision };
+    return { w, h, k: this.k, illum, color, vision, ambience: FoundryLightSampler.ambience() };
   }
 
   /**

@@ -47,5 +47,30 @@ export function lightLevels(grid, sources, { global = false } = {}) {
 /** Unlit brightness for a darkness level (0 = day ... 1 = pitch black). */
 export function unlitBrightness(darkness) {
   const d = Math.min(1, Math.max(0, Number(darkness) || 0));
-  return 1 - 0.88 * d;
+  return 1 - 0.81 * d; // Foundry's own darkness colour, 0x303030, at full darkness
+}
+
+/** No change to the picture. */
+export const NO_AMBIENCE = Object.freeze({ brightness: 1, saturation: 0, shadows: 0, intensity: 0, tint: [1, 1, 1] });
+
+/**
+ * The scene's ambience at a darkness level: what Foundry does to the whole picture before lighting it
+ * (by default nights are a little dimmer), from the numbers of its ambience filter.
+ * @param {object|null} u  uniforms of Foundry's filter (cycle, base..., dark...; tints are linear RGB)
+ * @param {number} darkness  0..1
+ */
+export function ambienceAt(u, darkness) {
+  if (!u) return NO_AMBIENCE;
+  const d = u.cycle ? Math.min(1, Math.max(0, Number(darkness) || 0)) : 0;
+  const mix = (a, b) => (Number(a) || 0) * (1 - d) + (Number(b) || 0) * d;
+  const lum = mix(u.baseLuminosity, u.darkLuminosity);
+  const bi = Number(u.baseIntensity) || 0, di = u.cycle ? Number(u.darkIntensity) || 0 : 0;
+  const base = [...(u.baseTint ?? [1, 1, 1])], dark = [...(u.darkTint ?? [1, 1, 1])];
+  return {
+    brightness: 1 + lum * (lum >= 0 ? 1.2 : 0.8),
+    saturation: mix(u.baseSaturation, u.darkSaturation),
+    shadows: mix(u.baseShadows, u.darkShadows) * 0.15,
+    intensity: mix(bi * bi, di * di),
+    tint: bi > 0 ? (di > 0 ? base.map((v, i) => mix(v, dark[i])) : base) : di > 0 ? dark : [1, 1, 1],
+  };
 }

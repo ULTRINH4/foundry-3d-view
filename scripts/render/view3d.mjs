@@ -182,6 +182,8 @@ export class View3D {
       f3dColorMap: { value: null },
       f3dLightOn: { value: 0 },
       f3dUnlit: { value: 1 },
+      f3dAmbience: { value: new THREE.Vector4(1, 0, 0, 0) },
+      f3dAmbienceTint: { value: new THREE.Vector3(1, 1, 1) },
       f3dFogMap: { value: null },
       f3dFogOn: { value: 0 },
       f3dFogMin: { value: new THREE.Vector2() },
@@ -285,10 +287,10 @@ export class View3D {
           (extra?.plain ? "  gl_FragColor.rgb = mix(gl_FragColor.rgb, diffuseColor.rgb, 0.5);\n" : "") +
           (extra?.ao ? "  gl_FragColor.rgb *= mix(1.0, mix(0.52, 1.0, smoothstep(0.0, 0.5, vF3dBaseH)), vF3dSide * f3dAoOn);\n" : "") +
           (hideUnseen ? `  if (f3dFogOn > 0.5 && ${hideUnseen === "dilate" ? "f3dFogCellDilated" : "f3dFogCell"}() < 0.04) discard;\n` : "") +
-          `  gl_FragColor.rgb = f3dApplyFog(${extra?.ao || extra?.plain ? "f3dApplyLightK(gl_FragColor.rgb, 0.4)" : "f3dApplyLight(gl_FragColor.rgb)"});`,
+          `  gl_FragColor.rgb = f3dApplyFog(f3dApplyLight(gl_FragColor.rgb, ${!!extra?.token}), ${!!extra?.token});`,
       );
     };
-    material.customProgramCacheKey = () => `f3d-fog-${hideUnseen || "show"}-${extra?.key ?? ""}${extra?.ao ? "-ao" : ""}`;
+    material.customProgramCacheKey = () => `f3d-fog-${hideUnseen || "show"}-${extra?.key ?? ""}${extra?.ao ? "-ao" : ""}${extra?.token ? "-token" : ""}`;
     return material;
   }
 

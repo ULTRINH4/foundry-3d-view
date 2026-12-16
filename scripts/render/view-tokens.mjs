@@ -78,10 +78,10 @@ export class TokensPart {
       if (asset?.model) {
         // a shared model: fog-aware copies of its materials, geometry stays shared
         o.userData.sharedAsset = true;
-        o.material = Array.isArray(o.material) ? o.material.map((m) => this._fogged(m.clone())) : this._fogged(o.material.clone());
+        o.material = Array.isArray(o.material) ? o.material.map((m) => this._fogged(m.clone(), false, entry.lit)) : this._fogged(o.material.clone(), false, entry.lit);
         return;
       }
-      o.material = Array.isArray(o.material) ? o.material.map((m) => this._fogged(m)) : this._fogged(o.material);
+      o.material = Array.isArray(o.material) ? o.material.map((m) => this._fogged(m, false, entry.lit)) : this._fogged(o.material, false, entry.lit);
     });
     const factor = BASE_HEIGHTS[height] ?? 1;
     const r = Math.max(t.width, t.height) * 0.45;
@@ -190,7 +190,7 @@ export class TokensPart {
     const current = () => !this._disposed && this.tokens.get(entry.data.id) === entry && entry.modelSrc === want.src && !entry.character;
     this._loading(characterAsset(url).then((asset) => {
       if (!current()) return;
-      const character = new Character(asset, { material: (m) => this._fogged(m, false, { plain: true, key: "character" }) });
+      const character = new Character(asset, { material: (m) => this._fogged(m, false, { ...entry.lit, plain: true, key: "character" }) });
       character.setClips(entry.data.model);
       character.heading = null; // looks straight away where it should, then turns
       entry.character = character;
@@ -270,12 +270,15 @@ export class TokensPart {
   }
 
   _createStandee(t) {
+    // Its materials take the light and fog of the squares it stands on (x, z, half its size), not of
+    // the other side of a wall it touches; see f3dApplyLight.
+    const lit = { token: true, uniforms: { f3dTokenAt: { value: new THREE.Vector4() } } };
     const group = new THREE.Group(); // at the token's foot position
     const yaw = new THREE.Group(); // rotates with the camera (screen-aligned billboard)
     const pivot = new THREE.Group(); // tilts the card back when looking from above
     const card = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      this._fogged(new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.08, side: THREE.DoubleSide, color: 0xffffff })),
+      this._fogged(new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.08, side: THREE.DoubleSide, color: 0xffffff }), false, lit),
     );
     card.geometry.translate(0, 0.5, 0); // pivot at the bottom edge
     card.userData.tokenId = t.id;
@@ -300,7 +303,7 @@ export class TokensPart {
     group.add(ring, yaw);
     this.tokenGroup.add(group);
     return {
-      data: t, group, yaw, pivot, card, base: null, ring, target: new THREE.Vector3(),
+      data: t, lit, group, yaw, pivot, card, base: null, ring, target: new THREE.Vector3(),
       allowed: !this.options.startHidden, levelHidden: false, textureApplied: false,
     };
   }
@@ -412,6 +415,7 @@ export class TokensPart {
       entry.hop = null;
       entry.queue = null;
     }
+    this._litAt(entry);
     // Clear the snap flag next frame so later height changes hop.
     if (snap) requestAnimationFrame(() => (entry.snapY = false));
     this._sizeCard(entry);
@@ -457,6 +461,12 @@ export class TokensPart {
       pos.y += (goalY - pos.y) * k;
     }
     if (t.hop && Math.abs(t.hop.to - goalY) > 1e-6) t.hop.to = goalY;
+    this._litAt(t);
+  }
+
+  /** Where a token stands now, for its light and fog. */
+  _litAt({ lit, group, data }) {
+    lit.uniforms.f3dTokenAt.value.set(group.position.x, group.position.z, data.width / 2, data.height / 2);
   }
 
   /**

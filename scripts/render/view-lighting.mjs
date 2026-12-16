@@ -7,7 +7,7 @@
  */
 import * as THREE from "../../vendor/three/three.module.js";
 import { canvasToWorld, unitsToWorldY, worldToCanvas } from "../core/coords.mjs";
-import { unlitBrightness } from "../core/lighting.mjs";
+import { NO_AMBIENCE, unlitBrightness } from "../core/lighting.mjs";
 import { FOG } from "../core/vision.mjs";
 import { shadowWindow, SUN_DIR } from "../core/quality.mjs";
 import { selectLights, ambientForDarkness } from "../core/scene-extras.mjs";
@@ -55,6 +55,12 @@ export class LightingPart {
     this.fogUniforms.f3dColorMap.value = make();
   }
 
+  /** @param {object} [a]  ambienceAt() result: what the scene's day/night settings do to the picture */
+  _setAmbience(a = NO_AMBIENCE) {
+    this.fogUniforms.f3dAmbience.value.set(a.brightness, a.saturation, a.shadows, a.intensity);
+    this.fogUniforms.f3dAmbienceTint.value.fromArray(a.tint);
+  }
+
   _lightOff() {
     this.lightMapOn = false;
     this.lightSource = null;
@@ -66,9 +72,10 @@ export class LightingPart {
    * Per-square lighting computed from light sources (fallback when Foundry's rendered lighting
    * can't be sampled).
    * @param {Uint8Array|null} levels  lightLevels() result (cols*rows), or null to turn it off
-   * @param {{vision?:Uint8Array|null}} [o]  squares seen without light (darkvision): 1 = yes
+   * @param {{vision?:Uint8Array|null, ambience?:object}} [o]  vision: squares seen without light
+   *        (darkvision), 1 = yes; ambience: see _setAmbience
    */
-  setLightMap(levels, { vision = null } = {}) {
+  setLightMap(levels, { vision = null, ambience } = {}) {
     if (!levels || !this.grid) return this._lightOff();
     const g = this.grid;
     this._ensureLightTextures(g.cols, g.rows);
@@ -87,13 +94,14 @@ export class LightingPart {
     this.lightLevels = levels;
     this.lightMapOn = true;
     this.lightSource = "computed";
+    this._setAmbience(ambience);
     this.fogUniforms.f3dLightOn.value = 1;
     this._applyAmbient();
   }
 
   /**
    * Lighting sampled from Foundry's own rendering (exactly what the 2D canvas shows).
-   * @param {{w:number,h:number,illum:Uint8Array,color:Uint8Array}|null} s  RGBA samples over the scene
+   * @param {{w:number,h:number,illum:Uint8Array,color:Uint8Array,ambience?:object}|null} s  RGBA samples over the scene
    */
   setSampledLighting(s) {
     if (!s || !this.grid) return this._lightOff();
@@ -118,6 +126,7 @@ export class LightingPart {
     this.lightSample = s;
     this.lightMapOn = true;
     this.lightSource = "foundry";
+    this._setAmbience(s.ambience);
     this.fogUniforms.f3dLightOn.value = 1;
     this._applyAmbient();
   }
@@ -135,8 +144,9 @@ export class LightingPart {
     });
     const chosen = selectLights(resolved, focus, this.lightPool.length);
     // Lights matter most in the dark; in daylight they only add a gentle tint.
-    // With Foundry's light map the squares are already lit; point lights only add their colour.
-    const strength = (0.6 + 2.4 * this.darkness) * (this.lightMapOn ? 0.35 : 1);
+    // Foundry's own light map already holds their light and colour; the computed one only the light,
+    // so there the point lights add the colour.
+    const strength = (0.6 + 2.4 * this.darkness) * (this.lightSource === "foundry" ? 0 : this.lightMapOn ? 0.35 : 1);
     this.lightPool.forEach((pl, i) => {
       const l = chosen[i];
       if (!l) {

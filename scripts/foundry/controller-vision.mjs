@@ -209,6 +209,6 @@ export class VisionPart {
         }
       }
     }
-    this.view.setLightMap(levels, { vision: visible });
+    this.view.setLightMap(levels, { vision: visible, ambience: FoundryLightSampler.ambience() });
   }
 }

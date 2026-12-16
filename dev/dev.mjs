@@ -1193,6 +1193,58 @@ async function runSelfTest() {
     frames(3);
   }
 
+  // 8s. Foundry's light on a token's picture: the same sum as the 2D canvas (picture * light + coloured
+  //     light * how bright the picture is, on screen colours), except that a token is never lost in
+  //     the dark and several lights together do not wash its colours out. Read back from the picture.
+  {
+    const g = model.grid, gl = view.renderer.getContext(), tok = view.tokens.get("mage"), topWas = view.topDown;
+    const mat = tok.card.material, was = { map: mat.map, color: mat.color.clone() };
+    view.setFog(null);
+    view.setTopDown(true);
+    view.resetCamera(tokenCenter(g, model.tokens.find((t) => t.id === "mage")));
+    const lit = (rgb, illum, color, o = {}) => {
+      mat.map = null;
+      mat.color.setRGB(...rgb.map((v) => v / 255), THREE.SRGBColorSpace);
+      mat.needsUpdate = true;
+      const n = g.cols * g.rows, fill = (c) => Uint8Array.from({ length: n * 4 }, (_, i) => [...c, 255][i % 4]);
+      view.setSampledLighting({ w: g.cols, h: g.rows, k: 1, illum: fill(illum), color: fill(color), vision: new Uint8Array(n).fill(o.vision ? 1 : 0), ambience: o.ambience });
+      for (let i = 0; i < 40 && (i < 3 || !view.settled); i++) view._loop(view._last + 33);
+      view.camera.updateMatrixWorld();
+      const p = tok.card.localToWorld(new THREE.Vector3(0, 0.5, 0)).project(view.camera), px = new Uint8Array(4);
+      gl.readPixels(Math.round(((p.x + 1) / 2) * gl.drawingBufferWidth), Math.round(((p.y + 1) / 2) * gl.drawingBufferHeight), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return [...px.slice(0, 3)];
+    };
+    const sum2D = (rgb, illum, color) => {
+      const lum = Math.sqrt(0.2126 * rgb[0] ** 2 + 0.7152 * rgb[1] ** 2 + 0.0722 * rgb[2] ** 2) / 255;
+      return rgb.map((v, i) => Math.min(255, (v * illum[i]) / 255 + color[i] * lum));
+    };
+    const off = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+    const day = [255, 255, 255], dusk = [181, 181, 181], night = [48, 48, 48], torch = [255, 179, 92], none = [0, 0, 0];
+    const blue = [40, 60, 120], black = [20, 18, 24], white = [240, 236, 228];
+    const seen = {
+      day: lit(blue, day, none), dusk: lit(blue, dusk, none), torch: lit(blue, day, torch), blackTorch: lit(black, day, torch),
+      night: lit(blue, night, none), whitePile: lit(white, day, day), greyPile: lit([170, 120, 120], day, day),
+      dark: lit([200, 40, 40], night, none, { vision: true }),
+      dimmed: lit(blue, day, none, { ambience: { brightness: 0.8, saturation: 0, shadows: 0, intensity: 0, tint: [1, 1, 1] } }),
+    };
+    r.tokenLight = JSON.stringify(seen);
+    r.tokenPlainInDaylight = off(seen.day, blue) < 4;
+    r.tokenDuskLike2D = off(seen.dusk, sum2D(blue, dusk, none)) < 4;
+    r.tokenTorchLike2D = off(seen.torch, sum2D(blue, day, torch)) < 12;
+    r.darkTokenStaysDarkByTorch = Math.max(...seen.blackTorch) < 50;
+    r.tokenFoundInTheDark = seen.night[2] > 38 && seen.night[2] < 60;
+    r.lightsTogetherKeepTheArt = seen.whitePile[0] - seen.greyPile[1] > 25 && seen.greyPile[0] - seen.greyPile[1] > 15;
+    r.darkvisionTokenGrey = Math.max(...seen.dark) - Math.min(...seen.dark) < 6 && seen.dark[0] > 40;
+    r.nightDimsThePicture = off(seen.dimmed, blue.map((v) => v * 0.8)) < 4;
+    Object.assign(mat, { map: was.map });
+    mat.color.copy(was.color);
+    mat.needsUpdate = true;
+    view.setTopDown(topWas);
+    view.resetCamera();
+    refreshVisibility();
+    frames(3);
+  }
+
   // 8q. at rest: the view says when nothing is loading or moving any more (tests wait for it)
   {
     frames(60);
