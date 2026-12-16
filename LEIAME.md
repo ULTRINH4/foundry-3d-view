@@ -49,7 +49,18 @@ O botão **?** lista todos os atalhos, e a engrenagem abre as configurações. S
 - **Texturas e alturas por parede.** A ficha de configuração de cada parede tem os campos **Textura 3D** e **Altura 3D** (0,5 é uma meia parede). Para mudar várias de uma vez, selecione as paredes e use o botão do rolo de pintura nos controles de parede.
 - **Objetos 3D.** Na faixa **Construir**, o botão **Objetos** abre 33 objetos prontos (árvores, móveis, barris, fogueira…). Escolha um e clique nos quadrados. Com um objeto selecionado: **R** gira, **+ / −** muda o tamanho, **Delete** apaga.
 - **Personagens 3D.** Veja [Usar um personagem 3D](#usar-um-personagem-3d-tripo-meshy-blender). Para os jogadores que não podem navegar nos arquivos do servidor, ponha os modelos na lista **Modelos do mundo** (o botão está na própria janela **Modelo 3D**).
+- **Imagem do token ou retrato.** Veja [Escolher a arte do token no 3D](#escolher-a-arte-do-token-no-3d).
 - **Níveis (v14).** A visão 3D acompanha o nível que você está vendo no Foundry.
+
+## Escolher a arte do token no 3D
+
+Cada token pode mostrar no 3D a **imagem do token** ou o **retrato do personagem**. No mapa 2D nada muda.
+
+- **Em um token:** clique com o botão direito nele, depois no botão **Modelo 3D** (o bonequinho), escolha uma das duas miniaturas e clique em **Aplicar**. Dá para trocar quando quiser. O mestre e o dono do token podem fazer isso.
+- **Em todos os tokens:** em **Configurar Visão 3D → Tokens**, mude **Imagem dos tokens no 3D**. Um token que já tem a própria escolha continua com ela.
+- **Nos tokens novos de um personagem:** use o campo **Imagem no 3D** na ficha do **token protótipo**.
+
+Se você trocar o retrato na ficha do personagem, o 3D acompanha na hora. Personagem sem retrato usa a imagem do token.
 
 ## Usar um personagem 3D (Tripo, Meshy, Blender…)
 

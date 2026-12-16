@@ -22,11 +22,19 @@ import { wallData } from "./walls.mjs";
 import { MODULE_ID } from "./constants.mjs";
 import { sheetData } from "./sprites.mjs";
 import { tokenModelData } from "./character.mjs";
+import { tokenArt } from "./token-art.mjs";
 import { tileData, lightData, tokenLightData, levelsFromScene, levelIndexFor, hasNativeLevels } from "./scene-extras.mjs";
 
-/** Normalize a token document (or plain object) to what the renderer needs. */
-export function tokenData(doc) {
-  const tex = doc.texture ?? {};
+/**
+ * Normalize a token document (or plain object) to what the renderer needs.
+ * @param {{art?:string}} [o]  art: the world's default picture ("token" or "portrait")
+ */
+export function tokenData(doc, { art: worldArt = "token" } = {}) {
+  // A 3D model is sized by the token's own picture, which also stands in for it.
+  const model = tokenModelData(doc.flags?.[MODULE_ID]);
+  const art = model ? { source: "token", src: doc.texture?.src ?? doc.src ?? null } : tokenArt(doc, worldArt);
+  // Scale and mirroring were set for the token's picture: a portrait is shown as it is.
+  const tex = art.source === "portrait" ? {} : doc.texture ?? {};
   return {
     id: doc.id ?? doc._id,
     name: doc.name ?? "",
@@ -35,7 +43,7 @@ export function tokenData(doc) {
     width: Number(doc.width) || 1,
     height: Number(doc.height) || 1,
     elevation: Number(doc.elevation) || 0,
-    src: tex.src ?? doc.src ?? null,
+    src: art.src,
     scaleX: Math.abs(Number(tex.scaleX ?? 1)) || 1,
     scaleY: Math.abs(Number(tex.scaleY ?? 1)) || 1,
     mirrorX: Number(tex.scaleX ?? 1) < 0,
@@ -43,7 +51,8 @@ export function tokenData(doc) {
     disposition: Number(doc.disposition ?? 0),
     rotation: Number(doc.rotation) || 0,
     // Optional directional / animated sprite sheet (Token config, Foundry 3D View fields).
-    sheet: sheetData(doc.flags?.[MODULE_ID]?.sheet),
+    // A portrait picked on this very token goes before it.
+    sheet: art.source === "portrait" && art.chosen ? null : sheetData(doc.flags?.[MODULE_ID]?.sheet),
     // Optional base under the standee (Token config): style and colour.
     baseStyle: doc.flags?.[MODULE_ID]?.baseStyle || null,
     baseColorMode: doc.flags?.[MODULE_ID]?.baseColorMode || null,
@@ -51,7 +60,7 @@ export function tokenData(doc) {
     baseSrc: doc.flags?.[MODULE_ID]?.baseSrc || null,
     baseHeight: doc.flags?.[MODULE_ID]?.baseHeight || null,
     // Optional 3D model shown instead of the picture (Token config, "3D model" window).
-    model: tokenModelData(doc.flags?.[MODULE_ID]),
+    model,
   };
 }
 
@@ -79,8 +88,9 @@ export function sceneBackground(scene) {
  * @param {object} dimensions  canvas.dimensions (size, sceneX, sceneY, sceneWidth, sceneHeight, width, height, distance)
  * @param {object} [options]
  * @param {string} [options.viewedLevelId]  v14: id of the level being viewed (canvas.level.id)
+ * @param {string} [options.tokenArt]       the world's default picture for tokens (see token-art.mjs)
  */
-export function buildSceneModel(scene, dimensions, { viewedLevelId = null } = {}) {
+export function buildSceneModel(scene, dimensions, { viewedLevelId = null, tokenArt: art = "token" } = {}) {
   const grid = makeGrid({
     size: dimensions.size,
     sceneX: dimensions.sceneX,
@@ -109,7 +119,7 @@ export function buildSceneModel(scene, dimensions, { viewedLevelId = null } = {}
     return withLevel({ level: d.level, levels: d.levels, elevation: w.bottom ?? 0 }, w);
   });
   const tokenDocs = Array.from(scene.tokens ?? []);
-  const tokens = tokenDocs.map((d) => withLevel(d, tokenData(d)));
+  const tokens = tokenDocs.map((d) => withLevel(d, tokenData(d, { art })));
   const tiles = Array.from(scene.tiles ?? []).map((d) => withLevel(d, tileData(d)));
   const lights = [
     ...Array.from(scene.lights ?? []).map(lightData),

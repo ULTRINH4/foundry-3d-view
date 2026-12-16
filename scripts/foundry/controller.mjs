@@ -265,7 +265,7 @@ export class Tactics3DController {
   }
 
   async _loadScene() {
-    const model = buildSceneModel(canvas.scene, canvas.dimensions, { viewedLevelId: canvas.level?.id ?? null });
+    const model = buildSceneModel(canvas.scene, canvas.dimensions, { viewedLevelId: canvas.level?.id ?? null, tokenArt: game.settings.get(MODULE_ID, "tokenArt") });
     model.background.src = resolveSrc(model.background.src);
     for (const tok of model.tokens) {
       tok.src = resolveSrc(tok.src);
@@ -412,6 +412,27 @@ export class Tactics3DController {
     return { ...data, levelIndex: levelIndexFor(doc, this.model?.levels ?? []) };
   }
 
+  /** A token document as the view wants it. */
+  _tokenData(doc) {
+    const data = this._withLevel(doc, tokenData(doc, { art: game.settings.get(MODULE_ID, "tokenArt") }));
+    data.src = resolveSrc(data.src);
+    if (data.sheet) data.sheet.src = resolveSrc(data.sheet.src);
+    return data;
+  }
+
+  /** Redraw the tokens whose picture changed elsewhere: the actor's portrait, or the world's default. */
+  syncTokenArt() {
+    clearTimeout(this._artTimer);
+    this._artTimer = setTimeout(() => {
+      for (const doc of canvas.scene?.tokens ?? []) {
+        const shown = this.view?.tokens.get(doc.id)?.data;
+        if (!shown) continue;
+        const data = this._tokenData(doc);
+        if (data.src !== shown.src || data.scaleX !== shown.scaleX || data.scaleY !== shown.scaleY) this.view.upsertToken(data);
+      }
+    }, 50);
+  }
+
   _registerHooks() {
     const inScene = (doc) => doc?.parent?.id === canvas.scene?.id;
     const wall = (doc) => {
@@ -423,12 +444,7 @@ export class Tactics3DController {
     this._on("updateWall", (doc) => inScene(doc) && (this.view.upsertWall(wall(doc)), this._queueFog()));
     this._on("deleteWall", (doc) => inScene(doc) && (this.view.removeWall(doc.id), this._queueFog()));
 
-    const token = (doc) => {
-      const data = this._withLevel(doc, tokenData(doc));
-      data.src = resolveSrc(data.src);
-      if (data.sheet) data.sheet.src = resolveSrc(data.sheet.src);
-      return data;
-    };
+    const token = (doc) => this._tokenData(doc);
     this._on("createToken", async (doc) => {
       if (!inScene(doc)) return;
       await this.view.upsertToken(token(doc));
@@ -463,7 +479,11 @@ export class Tactics3DController {
     for (const hook of ["createRegion", "updateRegion", "deleteRegion", "refreshRegion"]) this._on(hook, regionsSoon);
     this._on("targetToken", () => this._syncTargets());
     this._on("hoverToken", () => this._syncLabels());
-    this._on("updateActor", () => this._syncLabels());
+    this._on("updateActor", (_actor, changes) => {
+      this._syncLabels();
+      if ("img" in (changes ?? {})) this.syncTokenArt();
+    });
+    this._on("updateActorDelta", (_delta, changes) => "img" in (changes ?? {}) && this.syncTokenArt()); // an unlinked token's own actor
     this._patchPings();
     this._on("deleteToken", (doc) => {
       if (!inScene(doc)) return;

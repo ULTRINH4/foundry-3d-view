@@ -1401,6 +1401,99 @@ const modelSrc = await gm.evaluate(async (world) => {
   return res?.path ?? null;
 }, WORLD);
 check("a .glb character can be uploaded to Foundry", !!modelSrc && modelSrc.endsWith("person.glb"), String(modelSrc));
+// The token's picture or its actor's portrait: picked in the same window, per token or for the world
+const artRes = await gm.evaluate(async (id) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn) => { for (let i = 0; i < 60 && !fn(); i++) await wait(100); return !!fn(); };
+  const MOD = "foundry-3d-view", v = game.modules.get(MOD).api._controller.view, doc = canvas.scene.tokens.get(id), actor = doc.actor, own = actor.img;
+  const FP = foundry.applications.apps.FilePicker.implementation;
+  const portrait = async (name, color, w, h) => {
+    const c = document.createElement("canvas");
+    Object.assign(c, { width: w, height: h });
+    const g = c.getContext("2d");
+    g.fillStyle = color; g.fillRect(0, 0, w, h);
+    g.fillStyle = "#f0d2b0"; g.beginPath(); g.arc(w / 2, h * 0.36, w * 0.24, 0, 7); g.fill();
+    g.fillStyle = "#3b2a52"; g.fillRect(w * 0.15, h * 0.62, w * 0.7, h * 0.38);
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
+    await FP.upload("data", "f3d-assets", new File([blob], name, { type: "image/png" }), {}, { notify: false });
+    return `f3d-assets/${name}`;
+  };
+  const tall = await portrait("portrait-a.png", "#4a7d6a", 200, 300), wide = await portrait("portrait-b.png", "#8a4a3a", 300, 200);
+  const shown = () => v.tokens.get(id).data.src.split("/").pop();
+  const ratio = () => Math.abs(v.tokens.get(id).card.scale.y / v.tokens.get(id).card.scale.x);
+  const out = { was: shown() };
+  await actor.update({ img: tall });
+  await wait(500);
+  out.untouched = shown() === out.was;
+  const open = async () => {
+    canvas.tokens.hud.bind(canvas.tokens.get(id));
+    await wait(800);
+    const hud = canvas.tokens.hud.element instanceof HTMLElement ? canvas.tokens.hud.element : canvas.tokens.hud.element?.[0];
+    hud.querySelector(".f3d-hud-model").click();
+    await until(() => document.querySelector(".f3d-model-dialog [data-art].active"));
+    return document.querySelector(".f3d-model-dialog");
+  };
+  const apply = async (dlg) => {
+    dlg.querySelector('button[data-action="apply"]').click();
+    await until(() => !document.querySelector(".f3d-model-dialog"));
+    canvas.tokens.hud.close?.();
+    await wait(1200);
+  };
+  let dlg = await open();
+  out.start = dlg.querySelector("[data-art].active").dataset.art;
+  dlg.querySelector('[data-art="portrait"]').click();
+  await wait(400);
+  const stage = dlg.querySelector(".f3d-model-picture");
+  out.stage = !stage.hidden && stage.naturalHeight === 300 && stage.getBoundingClientRect().height > 100;
+  window._f3dArtDialog = { apply: () => apply(dlg) };
+  out.map2d = doc.texture.src;
+  window._f3dArt = { out, doc, actor, own, tall, wide, shown, ratio, open, apply, wait };
+  return out;
+}, ids.tokens.mage).catch((e) => ({ error: String(e) }));
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-token-art.png`) }).catch((e) => console.log("screenshot failed:", e.message));
+const artRes2 = await gm.evaluate(async () => {
+  const { out, doc, actor, own, wide, shown, ratio, open, apply, wait } = window._f3dArt;
+  await window._f3dArtDialog.apply();
+  out.portrait = [shown(), ratio(), doc.flags["foundry-3d-view"].artSource];
+  out.map2dKept = doc.texture.src === out.map2d;
+  await actor.update({ img: wide }); // a new portrait is followed
+  await wait(1200);
+  out.followed = [shown(), ratio()];
+  await game.settings.set("foundry-3d-view", "tokenArt", "portrait");
+  const dlg = await open();
+  dlg.querySelector('[data-art="token"]').click();
+  await apply(dlg);
+  out.back = [shown(), doc.flags["foundry-3d-view"].artSource]; // its own choice wins over the world's
+  await doc.update({ "flags.foundry-3d-view.artSource": "" });
+  await wait(1000);
+  out.world = shown();
+  await game.settings.set("foundry-3d-view", "tokenArt", "token");
+  await wait(1000);
+  out.worldBack = shown();
+  await doc.sheet.render(true);
+  await wait(1200);
+  const el = doc.sheet.element instanceof HTMLElement ? doc.sheet.element : doc.sheet.element?.[0];
+  const sel = el?.querySelector('[name="flags.foundry-3d-view.artSource"]');
+  out.sheet = [...(sel?.options ?? [])].map((o) => o.value).join();
+  if (sel) sel.value = "portrait";
+  el?.querySelector('button[type="submit"]')?.click();
+  await wait(1500);
+  if (doc.sheet.rendered) await doc.sheet.close();
+  out.sheetSaved = [doc.flags["foundry-3d-view"].artSource, shown()];
+  await doc.update({ "flags.foundry-3d-view.artSource": "" });
+  await actor.update({ img: own });
+  await wait(800);
+  out.end = shown();
+  return out;
+}).catch((e) => ({ error: String(e) }));
+const artInfo = JSON.stringify({ artRes, artRes2 });
+check("3D model window: shows the token's picture and the actor's portrait to choose from", artRes.untouched && artRes.start === "token" && artRes.stage, artInfo);
+check("choosing the portrait shows it in 3D in its own shape; the 2D map keeps the token's picture", artRes2.portrait?.[0] === "portrait-a.png" && Math.abs(artRes2.portrait[1] - 1.5) < 0.02
+  && artRes2.portrait[2] === "portrait" && artRes2.map2dKept, artInfo);
+check("a new portrait on the actor reaches the 3D view", artRes2.followed?.[0] === "portrait-b.png" && Math.abs(artRes2.followed[1] - 2 / 3) < 0.02, artInfo);
+check("world default for the picture, and the token's own choice over it", artRes2.back?.[0] === artRes2.was && artRes2.world === "portrait-b.png" && artRes2.worldBack === artRes2.was, artInfo);
+check("token sheet: the picture can be chosen and is saved", artRes2.sheet === ",token,portrait" && artRes2.sheetSaved?.[0] === "portrait" && artRes2.sheetSaved[1] === "portrait-b.png" && artRes2.end === artRes2.was, artInfo);
+
 const hudModel = await gm.evaluate(async ({ id, src }) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (fn) => { for (let i = 0; i < 60 && !fn(); i++) await wait(100); return !!fn(); };
@@ -1701,7 +1794,7 @@ const plModel = await pl.evaluate(async (ids) => {
   for (let i = 0; i < 40 && !document.querySelector(".f3d-model-dialog .f3d-model-file"); i++) await wait(100);
   const dlg = document.querySelector(".f3d-model-dialog");
   Object.assign(out, { files: dlg?.querySelectorAll(".f3d-model-file").length, importBtn: !!dlg?.querySelector('[data-do="import"]'), share: !!dlg?.querySelector('[data-do="share"]') });
-  dlg?.querySelector('[data-do="none"]')?.click();
+  dlg?.querySelector('[data-art="token"]')?.click();
   await wait(200);
   dlg?.querySelector('button[data-action="apply"]')?.click();
   await wait(1500);

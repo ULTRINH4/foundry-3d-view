@@ -6,6 +6,7 @@
 import { MODULE_ID } from "../core/constants.mjs";
 import { TOKEN_BASES, BASE_COLOR_MODES, BASE_HEIGHTS } from "../core/library.mjs";
 import { MODEL_LIMITS } from "../core/character.mjs";
+import { ART_SOURCES, chosenArt } from "../core/token-art.mjs";
 import { MODEL_FLAGS, openModelPicker } from "./model-picker.mjs";
 
 const P = `flags.${MODULE_ID}.sheet`;
@@ -16,6 +17,7 @@ const options = (list, value) => list.map(([v, l]) => `<option value="${v}"${(va
 const baseOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...TOKEN_BASES.map((k) => [k, t(`F3D.TokenBase.${k}`)])], value);
 const colorOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...BASE_COLOR_MODES.map((k) => [k, t(`F3D.BaseColor.${k}`)])], value);
 const heightOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...Object.keys(BASE_HEIGHTS).map((k) => [k, t(`F3D.BaseHeight.${k}`)])], value);
+const artOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...ART_SOURCES.map((k) => [k, t(`F3D.TokenArt.${k}`)])], value);
 const modelNumber = (key, flag, value) => {
   const l = MODEL_LIMITS[key];
   return `<input type="number" name="flags.${MODULE_ID}.${flag}" min="${l.min}" max="${l.max}" step="any" placeholder="${l.value}" value="${esc(value ?? "")}">`;
@@ -38,6 +40,9 @@ export function injectTokenConfig(app, html) {
   fs.className = "f3d-token-sheet";
   fs.innerHTML = `
     <legend>${t("F3D.TokenConfig.Legend")}</legend>
+    <div class="form-group"><label>${t("F3D.TokenConfig.Art")}</label>
+      <div class="form-fields"><select name="flags.${MODULE_ID}.artSource">${artOptions(chosenArt(f3d))}</select></div>
+      <p class="hint">${t("F3D.TokenConfig.ArtHint")}</p></div>
     <div class="form-group f3d-token-model"><label>${t("F3D.TokenConfig.Model")}</label>
       <div class="form-fields">${filePicker(`flags.${MODULE_ID}.modelSrc`, f3d.modelSrc ?? "")}</div>
       <p class="hint">${t("F3D.TokenConfig.ModelHint")}</p></div>

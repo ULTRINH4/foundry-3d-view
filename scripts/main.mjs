@@ -10,6 +10,7 @@ import { settingsMenuClass, openSettingsMenu } from "./foundry/settings-menu.mjs
 import { injectTokenHudButton } from "./foundry/base-picker.mjs";
 import { injectModelHudButton } from "./foundry/model-picker.mjs";
 import { TOKEN_BASES } from "./core/library.mjs";
+import { ART_SOURCES } from "./core/token-art.mjs";
 import { injectTokenConfig } from "./foundry/token-config.mjs";
 import { injectTileConfig, exportModelsToData } from "./foundry/tile-config.mjs";
 import { createDemoScene } from "./foundry/demo-scene.mjs";
@@ -115,6 +116,16 @@ Hooks.once("init", () => {
     restricted: false,
   });
   // Token bases (world defaults; each token can override in its Token config)
+  game.settings.register(MODULE_ID, "tokenArt", {
+    name: "F3D.Settings.TokenArt.Name",
+    hint: "F3D.Settings.TokenArt.Hint",
+    scope: "world",
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
+    type: String,
+    choices: Object.fromEntries(ART_SOURCES.map((k) => [k, `F3D.TokenArt.${k}`])),
+    default: "token",
+    onChange: () => controller.syncTokenArt(),
+  });
   game.settings.register(MODULE_ID, "tokenBase", {
     name: "F3D.Settings.TokenBase.Name",
     hint: "F3D.Settings.TokenBase.Hint",

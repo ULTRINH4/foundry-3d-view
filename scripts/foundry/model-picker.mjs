@@ -1,12 +1,13 @@
 /**
- * "3D model" window: choose the .glb a token shows in 3D instead of its picture (a file made with
- * Tripo, Meshy, Blender...), see it on a little stage, and set its size, turn, height and
+ * "3D model" window: choose what a token shows in 3D: its own picture, its actor's portrait, or a
+ * .glb instead of a picture (a file made with Tripo, Meshy, Blender...), see it on a little stage, and set its size, turn, height and
  * animations. Opened from Foundry's Token HUD (saves the token) and from the token sheet (fills in
  * the sheet's fields). The GM and the token's owners can use it; who may not browse files picks
  * from the world's models.
  */
 import { MODULE_ID } from "../core/constants.mjs";
 import { MODEL_LIMITS, NO_CLIP, isModelFile, parseWorldModels, tokenModelData, heavyReasons, modelErrorKind } from "../core/character.mjs";
+import { chosenArt, portraitOf, tokenArt } from "../core/token-art.mjs";
 import { characterAsset, createCharacterPreview } from "../render/characters.mjs";
 import { canBrowse } from "./base-picker.mjs";
 import { resolveSrc } from "./controller-helpers.mjs";
@@ -22,8 +23,11 @@ const fileName = (src) => {
   }
 };
 
+/** Can an <img> show it? (a video or a wildcard path can't) */
+const isStill = (src) => !!src && !/\.(webm|mp4|m4v|ogv)([?#]|$)/i.test(src) && !src.includes("*");
+
 /** The flags the window edits, in the order it saves them. */
-export const MODEL_FLAGS = Object.freeze(["modelSrc", "modelScale", "modelYaw", "modelY", "modelIdle", "modelWalk"]);
+export const MODEL_FLAGS = Object.freeze(["artSource", "modelSrc", "modelScale", "modelYaw", "modelY", "modelIdle", "modelWalk"]);
 
 /** Height of the token's picture in squares, as the 3D view draws it (its model is made as tall). */
 async function pictureHeight(doc) {
@@ -48,7 +52,10 @@ async function pictureHeight(doc) {
  */
 export function openModelPicker(doc, flags, onApply) {
   const start = tokenModelData(flags);
-  const state = { src: start?.src ?? "", idle: start?.idle ?? "", walk: start?.walk ?? "" };
+  const state = { src: start?.src ?? "", idle: start?.idle ?? "", walk: start?.walk ?? "", art: chosenArt(flags) };
+  const pictureDoc = { texture: doc.texture, actor: doc.actor };
+  const pictures = { token: doc.texture?.src ?? null, portrait: portraitOf(doc) };
+  const shownArt = () => tokenArt({ ...pictureDoc, flags: { [MODULE_ID]: { artSource: state.art } } }, game.settings.get(MODULE_ID, "tokenArt")).source;
   const world = () => parseWorldModels(game.settings.get(MODULE_ID, "worldModels"));
   const slider = (name, key, value, unit) => {
     const l = MODEL_LIMITS[key];
@@ -57,15 +64,21 @@ export function openModelPicker(doc, flags, onApply) {
         <input type="range" id="f3d-${name}" name="${name}" min="${l.min}" max="${l.max}" step="${l.step}" value="${value ?? l.value}">
         <output data-unit="${unit}"></output></div>`;
   };
+  const artButton = (source) => {
+    const src = pictures[source];
+    const tip = src ? "" : ` data-tooltip="${esc(t("F3D.ModelPicker.NoPortrait"))}"`;
+    return `<button type="button" class="f3d-model-art" data-art="${source}"${src ? "" : " disabled"}${tip}>
+      ${isStill(src) ? `<img src="${esc(resolveSrc(src))}" alt="">` : '<i class="fa-solid fa-image"></i>'}<span>${t(`F3D.TokenArt.${source}`)}</span></button>`;
+  };
   const content = `
     <div class="f3d-model-picker">
       <div class="f3d-model-top">
-        <div class="f3d-model-stage"><p class="f3d-model-empty"></p></div>
+        <div class="f3d-model-stage"><img class="f3d-model-picture" alt="" hidden><p class="f3d-model-empty"></p></div>
         <div class="f3d-model-side">
+          <div class="f3d-model-arts" role="group" aria-label="${esc(t("F3D.TokenConfig.Art"))}">${artButton("token")}${artButton("portrait")}</div>
           <div class="f3d-model-files"></div>
           <div class="f3d-model-buttons">
             ${canBrowse() ? `<button type="button" data-do="import"><i class="fa-solid fa-file-import"></i> ${t("F3D.ModelPicker.Import")}</button>` : ""}
-            <button type="button" data-do="none"><i class="fa-solid fa-image"></i> ${t("F3D.ModelPicker.UsePicture")}</button>
             ${game.user.isGM ? `<button type="button" data-do="share"><i class="fa-solid fa-users"></i> ${t("F3D.ModelPicker.Share")}</button>` : ""}
           </div>
         </div>
@@ -96,8 +109,8 @@ export function openModelPicker(doc, flags, onApply) {
       const v = read(root);
       // without a model nothing of it stays behind on the token
       return onApply(state.src
-        ? { modelSrc: state.src, modelScale: v.scale, modelYaw: v.yaw, modelY: v.y, modelIdle: v.idle, modelWalk: v.walk }
-        : { modelSrc: "", modelScale: 1, modelYaw: 0, modelY: 0, modelIdle: "", modelWalk: "" });
+        ? { artSource: state.art, modelSrc: state.src, modelScale: v.scale, modelYaw: v.yaw, modelY: v.y, modelIdle: v.idle, modelWalk: v.walk }
+        : { artSource: state.art, modelSrc: "", modelScale: 1, modelYaw: 0, modelY: 0, modelIdle: "", modelWalk: "" });
     };
     const dialog = new DialogV2({
       window: { title: t("F3D.ModelPicker.Title"), resizable: true, icon: "fa-solid fa-person" },
@@ -157,9 +170,21 @@ export function openModelPicker(doc, flags, onApply) {
         const share = $('[data-do="share"]');
         if (share) share.disabled = !state.src || world().includes(state.src);
       };
+      // Without a model the stage shows the picture the token will have.
+      const showPicture = () => {
+        const art = shownArt(), img = $(".f3d-model-picture"), still = !state.src && isStill(pictures[art]);
+        root.querySelectorAll("[data-art]").forEach((b) => {
+          const on = !state.src && b.dataset.art === art;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-pressed", String(on));
+        });
+        img.hidden = !still;
+        if (still) img.src = resolveSrc(pictures[art]);
+      };
       const choose = async (src) => {
         const changed = src !== state.src;
         state.src = src;
+        showPicture();
         if (changed) state.idle = state.walk = "";
         listFiles();
         fields.disabled = !src;
@@ -167,7 +192,7 @@ export function openModelPicker(doc, flags, onApply) {
         clipOptions("idle", null);
         clipOptions("walk", null);
         refresh();
-        empty.textContent = t(src ? "F3D.ModelPicker.Loading" : "F3D.ModelPicker.Empty");
+        empty.textContent = src ? t("F3D.ModelPicker.Loading") : "";
         say("");
         if (!src) return;
         try {
@@ -202,7 +227,11 @@ export function openModelPicker(doc, flags, onApply) {
         ev.currentTarget.classList.toggle("active", on);
         preview?.setWalking(on);
       });
-      $('[data-do="none"]').addEventListener("click", () => choose(""));
+      root.querySelectorAll("[data-art]").forEach((b) => b.addEventListener("click", () => {
+        state.art = b.dataset.art;
+        choose("");
+      }));
+      $(".f3d-model-picture").addEventListener("error", (ev) => (ev.target.hidden = true));
       $('[data-do="share"]')?.addEventListener("click", async () => {
         const list = world();
         if (!state.src || list.includes(state.src)) return;
