@@ -1,6 +1,6 @@
 /**
- * Tokens of the 3D view: paper standees (a card with the token picture) on a base, their movement,
- * visibility, selection ring, portrait and the shadow the card casts.
+ * Tokens of the 3D view: paper standees (a card with the token picture) or 3D characters (a .glb
+ * picked on the token) on a base, their movement, visibility, selection ring, portrait and shadow.
  *
  * A part of View3D (render/view3d.mjs): the view is one class written in several files, and these
  * methods are copied onto it (see core/mixin.mjs). `this` is the view.
@@ -13,12 +13,16 @@ import { tokenBaseFor, TOKEN_BASES, BASE_HEIGHTS, isModelBase } from "../core/li
 import { buildBase, imageMainColor } from "./token-bases.mjs";
 import { SUN_DIR } from "../core/quality.mjs";
 import { SPRITE_FACING } from "../core/sprites.mjs";
+import { headingFor, shortestTurn, stepYaw } from "../core/character.mjs";
+import { Character, characterAsset, silhouetteMaterial } from "./characters.mjs";
 
 const DISPOSITION_COLORS = { "-2": 0x8e44ad, "-1": 0xc0392b, 0: 0xd4ac0d, 1: 0x2e86c1 };
 /** A standee turned to face the sun (upright): what its shadow is drawn from. */
 const _sunFacing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(SUN_DIR.x, SUN_DIR.z));
 const _shadowAt = new THREE.Vector3();
 const _shadowM = new THREE.Matrix4();
+/** Which way each character last looked (token id -> heading): kept while the scene is rebuilt. */
+const HEADINGS = new Map();
 
 export class TokensPart {
   async upsertToken(t, { snap = false } = {}) {
@@ -34,6 +38,7 @@ export class TokensPart {
     this._ensureBase(entry);
     entry.levelHidden = !this._levelVisible(t.levelIndex);
     this._applyTokenVisible(entry);
+    this._ensureModel(entry);
     this._placeToken(entry, snap);
     if (srcChanged) await this._applyTokenTexture(entry);
   }
@@ -95,6 +100,7 @@ export class TokensPart {
       entry.card.position.y = Math.max(0.06, entry.baseTop);
       this._syncOutline(entry);
     }
+    if (entry.character) this._sizeCard(entry);
   }
 
   _setBaseOpacity(entry, opacity) {
@@ -148,6 +154,111 @@ export class TokensPart {
       }).catch((e) => console.warn("foundry-3d-view | base image failed", src, e));
     }
     return null;
+  }
+
+  /**
+   * The 3D character of a token, when it has one and the quality preset draws them. The picture
+   * stays until the file has loaded, and comes back when it cannot be used.
+   */
+  _ensureModel(entry) {
+    const want = this.quality.models ? entry.data.model ?? null : null;
+    const key = want ? JSON.stringify(want) : "";
+    if (entry.modelKey === key) return;
+    entry.modelKey = key;
+    if (want) {
+      const heading = headingFor(HEADINGS.get(entry.data.id), entry.data.rotation);
+      HEADINGS.set(entry.data.id, heading);
+    }
+    if (want && entry.character && entry.modelSrc === want.src) {
+      entry.character.setClips(want); // same file, other settings
+      this._sizeCard(entry);
+      return;
+    }
+    this._dropCharacter(entry);
+    entry.modelSrc = want?.src ?? null;
+    entry.modelError = null;
+    if (!want) {
+      if (entry.textureApplied) this._sizeCard(entry);
+      return;
+    }
+    let url = want.src;
+    try {
+      url = this.options.resolveSrc(want.src) ?? want.src;
+    } catch {
+      /* raw path */
+    }
+    const current = () => !this._disposed && this.tokens.get(entry.data.id) === entry && entry.modelSrc === want.src && !entry.character;
+    this._loading(characterAsset(url).then((asset) => {
+      if (!current()) return;
+      const character = new Character(asset, { material: (m) => this._fogged(m, false, { plain: true, key: "character" }) });
+      character.setClips(entry.data.model);
+      character.heading = null; // looks straight away where it should, then turns
+      entry.character = character;
+      // A simple upright shape catches the pointer: testing every triangle of an animated body is slow.
+      const hit = new THREE.Mesh(this.boxGeometry, this.materials.hit);
+      hit.visible = false;
+      hit.userData.tokenId = entry.data.id;
+      character.hit = hit;
+      entry.group.add(character.root, hit);
+      this._applyFigureLook(entry);
+      this._sizeCard(entry);
+    }).catch((e) => {
+      if (!current()) return;
+      entry.modelError = e;
+      console.warn(`foundry-3d-view | 3D model of "${entry.data.name}" could not be used, showing its picture`, want.src, e);
+    }));
+  }
+
+  _dropCharacter(entry) {
+    if (!entry.character) return;
+    entry.character.hit.removeFromParent();
+    entry.character.dispose();
+    entry.character = null;
+    this._applyFigureLook(entry);
+  }
+
+  /** Picture or character, solid, ghost or silhouette. */
+  _applyFigureLook(entry) {
+    const c = entry.character;
+    entry.card.visible = !c;
+    if (entry.outline) entry.outline.visible = !!entry.detected && !c;
+    if (!c) {
+      this._syncOutline(entry);
+      return;
+    }
+    c.setOpacity(entry.ghost ? 0.45 : 1);
+    c.setSilhouette(entry.detected ? (this.materials.silhouette ??= silhouetteMaterial()) : null);
+  }
+
+  /** The quality preset changed: characters come and go with it. */
+  _refreshModels() {
+    for (const [, entry] of this.tokens) this._ensureModel(entry);
+  }
+
+  /** Height of the top of a token's figure above its group: for what floats over it. */
+  figureTop(entry) {
+    return entry.character ? entry.character.root.position.y + entry.character.top : entry.card.position.y + Math.abs(entry.card.scale.y);
+  }
+
+  /** Turn a character toward where it walks (or where Foundry rotated it) and play its animations. */
+  _stepCharacter(entry, fromX, fromZ, dt) {
+    if (!entry.data.model) return;
+    let heading = headingFor(HEADINGS.get(entry.data.id), entry.data.rotation);
+    const pos = entry.group.position;
+    const yaw = entry.teleported ? null : stepYaw(pos.x - fromX, pos.z - fromZ, dt * 0.35); // faster than a third of a square a second
+    entry.teleported = false;
+    if (yaw !== null) {
+      heading = { yaw, rotation: heading.rotation };
+      entry.walkHold = 0.12; // Foundry's own steps come unevenly: don't stutter between them
+    } else {
+      entry.walkHold = Math.max(0, (entry.walkHold ?? 0) - dt);
+    }
+    HEADINGS.set(entry.data.id, heading);
+    const c = entry.character;
+    if (!c) return;
+    c.heading = c.heading === null ? heading.yaw : c.heading + shortestTurn(c.heading, heading.yaw) * (1 - Math.exp(-dt * 12));
+    c.root.rotation.y = c.heading;
+    if (entry.group.visible) c.update(dt, entry.walkHold > 0);
   }
 
   /** World defaults for token bases (style, colour) — rebuilds every base. */
@@ -247,10 +358,19 @@ export class TokensPart {
     const r = Math.max(t.width, t.height) * 0.45;
     entry.base.scale.set(r / 0.45, 1, r / 0.45);
     entry.ring.scale.set(r / 0.45, 1, r / 0.45);
+    const c = entry.character;
+    if (c && t.model) {
+      const side = Math.max(t.width, t.height);
+      c.setFit({ height: Math.abs(entry.card.scale.y), footprint: side, ...t.model });
+      c.root.position.y = entry.baseTop ?? 0;
+      const wide = Math.min(side, Math.max(side * 0.4, c.width * 0.75));
+      c.hit.scale.set(wide, c.top, wide);
+      c.hit.position.y = c.root.position.y;
+    }
     if (entry.portrait) {
       const ps = 0.55 * Math.max(t.width, t.height);
       entry.portrait.scale.set(ps, ps, 1);
-      entry.portrait.position.set(0, Math.abs(entry.card.scale.y) + 0.45, 0);
+      entry.portrait.position.set(0, c ? this.figureTop(entry) + 0.4 : Math.abs(entry.card.scale.y) + 0.45, 0);
     }
   }
 
@@ -288,6 +408,7 @@ export class TokensPart {
     entry.snapY = !!snap;
     if (snap) {
       entry.group.position.copy(entry.target);
+      entry.teleported = true; // not a step: a character doesn't turn toward it
       entry.hop = null;
       entry.queue = null;
     }
@@ -349,11 +470,13 @@ export class TokensPart {
     entry.queue = cells.slice(1).map((c) => ({ x: g.sceneX + c.col * g.size, y: g.sceneY + c.row * g.size }));
   }
 
-  /** Live position update (canvas px top-left, like Foundry token x/y). */
-  moveToken(id, { x, y, elevation } = {}, { snap = false } = {}) {
+  /** Live update while Foundry animates a token: position (canvas px top-left), height, turn and size. */
+  moveToken(id, changes = {}, { snap = false } = {}) {
     const entry = this.tokens.get(id);
     if (!entry) return;
-    entry.data = { ...entry.data, ...(x !== undefined && { x }), ...(y !== undefined && { y }), ...(elevation !== undefined && { elevation }) };
+    const live = {};
+    for (const k of ["x", "y", "elevation", "rotation", "width", "height"]) if (Number.isFinite(changes[k])) live[k] = changes[k];
+    entry.data = { ...entry.data, ...live };
     this._placeToken(entry, snap);
   }
 
@@ -369,6 +492,10 @@ export class TokensPart {
     const opacity = ghost ? 0.45 : 1;
     entry.card.material.opacity = opacity;
     entry.card.castShadow = !ghost; // a hidden token the GM sees as a ghost casts nothing
+    if (!!entry.ghost !== !!ghost) {
+      entry.ghost = !!ghost;
+      entry.character?.setOpacity(opacity);
+    }
     this._setBaseOpacity(entry, opacity);
     this._applyTokenVisible(entry);
   }
@@ -402,6 +529,7 @@ export class TokensPart {
       card.material.color.set(card.material.map ? 0xffffff : 0x999999);
       card.material.opacity = 1;
     }
+    this._applyFigureLook(entry);
     this._syncOutline(entry);
   }
 
@@ -428,6 +556,7 @@ export class TokensPart {
     const entry = this.tokens.get(id);
     if (!entry) return;
     entry.group.removeFromParent();
+    this._dropCharacter(entry);
     entry.card.geometry.dispose();
     entry.card.material.dispose();
     entry.base?.traverse((o) => {
@@ -469,7 +598,9 @@ export class TokensPart {
     if (!entry || !entry.group.visible) return null;
     this.camera.updateMatrixWorld();
     entry.group.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(entry.group);
+    const box = new THREE.Box3();
+    if (entry.character) box.expandByObject(entry.character.hit).expandByObject(entry.base); // the picture is only hidden, not what is seen
+    else box.setFromObject(entry.group);
     const r = this.renderer.domElement.getBoundingClientRect();
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {

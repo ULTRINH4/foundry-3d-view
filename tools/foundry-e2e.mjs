@@ -1391,6 +1391,137 @@ const hudBase = await gm.evaluate(async ({ id, planks }) => {
 check("Token HUD '3D base' button opens the picker with built-in and world bases", hudBase.btn && hudBase.styles === 15 && hudBase.world === 1, JSON.stringify(hudBase));
 check("picking a world base (image) and a tall height applies it in 3D", hudBase.src === ids.planks && hudBase.height === "tall" && hudBase.style === "custom" && hudBase.top > 0.2 && hudBase.cardY >= hudBase.top - 1e-6, JSON.stringify(hudBase));
 
+// "3D model" in the Token HUD: a .glb (a rigged person with standing and walking animations) instead
+// of the picture. The file is uploaded to the test world the way a GM would do it.
+const modelSrc = await gm.evaluate(async (world) => {
+  const { characterFile } = await import("/modules/foundry-3d-view/dev/character.mjs");
+  const FP = foundry.applications.apps.FilePicker.implementation;
+  const blob = await fetch(await characterFile()).then((r) => r.blob());
+  const res = await FP.upload("data", `worlds/${world}`, new File([blob], "person.glb", { type: "model/gltf-binary" }), {}, { notify: false });
+  return res?.path ?? null;
+}, WORLD);
+check("a .glb character can be uploaded to Foundry", !!modelSrc && modelSrc.endsWith("person.glb"), String(modelSrc));
+const hudModel = await gm.evaluate(async ({ id, src }) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn) => { for (let i = 0; i < 60 && !fn(); i++) await wait(100); return !!fn(); };
+  await game.settings.set("foundry-3d-view", "worldModels", src);
+  const p = canvas.tokens.get(id);
+  p.control({ releaseOthers: true });
+  canvas.tokens.hud.bind(p);
+  await wait(1000);
+  const hud = canvas.tokens.hud.element instanceof HTMLElement ? canvas.tokens.hud.element : canvas.tokens.hud.element?.[0];
+  const btn = hud?.querySelector(".f3d-hud-model");
+  btn?.click();
+  await until(() => document.querySelector(".f3d-model-dialog .f3d-model-file"));
+  const dlg = document.querySelector(".f3d-model-dialog");
+  const out = { btn: !!btn, files: dlg?.querySelectorAll(".f3d-model-file").length ?? 0, importBtn: !!dlg?.querySelector('[data-do="import"]'), off: dlg?.querySelector(".f3d-model-fields")?.disabled };
+  dlg?.querySelector(".f3d-model-file")?.click();
+  await until(() => dlg.querySelector('[name="walk"]').options.length > 2);
+  out.clips = [...dlg.querySelector('[name="walk"]').options].map((o) => o.textContent);
+  out.note = dlg.querySelector(".f3d-model-note").textContent;
+  const size = dlg.querySelector('[name="Size"]');
+  size.value = "1.5";
+  size.dispatchEvent(new Event("input", { bubbles: true }));
+  out.sizeShown = size.nextElementSibling.textContent;
+  await wait(500);
+  // is the character drawn on the window's little stage? (opaque pixels well above the floor)
+  const cv = dlg.querySelector("canvas"), shot = document.createElement("canvas");
+  shot.width = shot.height = 60;
+  for (let i = 0; i < 30 && cv && !out.drawn; i++) {
+    const data = await new Promise((r) => requestAnimationFrame(() => {
+      const g = shot.getContext("2d", { willReadFrequently: true });
+      g.clearRect(0, 0, 60, 60);
+      g.drawImage(cv, 0, 0, 60, 60);
+      r(g.getImageData(25, 10, 10, 15).data);
+    }));
+    out.drawn = data.some((v, k) => k % 4 === 3 && v > 200);
+  }
+  return out;
+}, { id: ids.tokens.hero, src: modelSrc });
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-model-window.png`) }).catch((e) => console.log("screenshot failed:", e.message));
+check("Token HUD '3D model' button opens the window with the world's models", hudModel.btn && hudModel.files === 1 && hudModel.importBtn && hudModel.off === true, JSON.stringify(hudModel));
+check("choosing a model lists its animations and says how heavy it is", hudModel.clips.length === 4 && /\d+ \S+/.test(hudModel.note) && hudModel.sizeShown === "150%" && hudModel.drawn, JSON.stringify(hudModel));
+const appliedModel = await gm.evaluate(async (id) => {
+  const c = game.modules.get("foundry-3d-view").api._controller, v = c.view, doc = canvas.scene.tokens.get(id);
+  document.querySelector('.f3d-model-dialog button[data-action="apply"]').click();
+  for (let i = 0; i < 80 && (!v.tokens.get(id).character || document.querySelector(".f3d-model-dialog")); i++) await new Promise((r) => setTimeout(r, 100));
+  canvas.tokens.hud.close?.();
+  const e = v.tokens.get(id);
+  return { flags: doc.flags["foundry-3d-view"], shown: !!e.character, card: e.card.visible, ratio: e.character ? e.character.height / Math.abs(e.card.scale.y) : 0,
+    clips: e.character?.clips, picture2d: !!canvas.tokens.get(id).mesh?.texture, closed: !document.querySelector(".f3d-model-dialog") };
+}, ids.tokens.hero);
+check("applying it shows the character in 3D at the chosen size; the 2D map keeps the picture", appliedModel.shown && !appliedModel.card && Math.abs(appliedModel.ratio - 1.5) < 0.01
+  && appliedModel.flags.modelScale === 1.5 && appliedModel.picture2d && appliedModel.closed, JSON.stringify(appliedModel));
+await atRest(500);
+const walked = await gm.evaluate(async (id) => {
+  const v = game.modules.get("foundry-3d-view").api._controller.view, doc = canvas.scene.tokens.get(id), e = v.tokens.get(id);
+  const from = { x: doc.x, y: doc.y };
+  const out = { walk: 0 };
+  const go = async (to) => {
+    const done = doc.update(to);
+    for (let i = 0; i < 40; i++) {
+      out.walk = Math.max(out.walk, e.character.walk);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await done;
+  };
+  await go({ x: from.x - 200 });
+  out.left = e.character.root.rotation.y;
+  out.stopped = e.character.walk;
+  await doc.update({ rotation: 180 });
+  await new Promise((r) => setTimeout(r, 1200));
+  out.rotated = e.character.root.rotation.y;
+  await doc.update({ rotation: 0 });
+  await go(from);
+  out.right = e.character.root.rotation.y;
+  return out;
+}, ids.tokens.hero);
+const sameYaw = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.1;
+check("moving the token in Foundry: the character walks and turns to where it goes, then stands", walked.walk > 0.8 && walked.stopped < 0.05
+  && sameYaw(walked.left, -Math.PI / 2) && sameYaw(walked.right, Math.PI / 2), JSON.stringify(walked));
+check("rotating the token in Foundry turns the character", sameYaw(walked.rotated, Math.PI), JSON.stringify(walked));
+await atRest(500);
+await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-model.png`) }).catch((e) => console.log("screenshot failed:", e.message));
+
+// The same fields in the token sheet, where the window fills them in
+const sheetModel = await gm.evaluate(async (id) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const doc = canvas.scene.tokens.get(id);
+  const out = {};
+  for (const [kind, sheet] of [["token", doc.sheet], ["prototype", new CONFIG.Token.prototypeSheetClass({ prototype: doc.actor.prototypeToken })]]) {
+    await sheet.render(true);
+    await wait(1200);
+    const el = sheet.element instanceof HTMLElement ? sheet.element : sheet.element?.[0];
+    const f = (k) => el?.querySelector(`[name="flags.foundry-3d-view.${k}"]`);
+    const r = (out[kind] = { before: f("modelSrc")?.value, size: f("modelScale")?.value });
+    el?.querySelector(".f3d-model-open")?.click();
+    for (let i = 0; i < 40 && !document.querySelector(".f3d-model-dialog .f3d-model-file"); i++) await wait(100);
+    const dlg = document.querySelector(".f3d-model-dialog");
+    r.opened = !!dlg;
+    if (dlg) {
+      dlg.querySelector(".f3d-model-file").click();
+      await wait(1000);
+      dlg.querySelector('[name="Turn"]').value = "90";
+      dlg.querySelector('button[data-action="apply"]').click();
+      await wait(600);
+    }
+    r.after = f("modelSrc")?.value;
+    r.turn = f("modelYaw")?.value;
+    el?.querySelector('button[type="submit"]')?.click();
+    await wait(1200);
+    if (sheet.rendered) await sheet.close();
+  }
+  const proto = doc.actor.prototypeToken;
+  out.savedToken = doc.flags["foundry-3d-view"]?.modelYaw;
+  out.savedProto = [proto.flags["foundry-3d-view"]?.modelSrc, proto.flags["foundry-3d-view"]?.modelYaw];
+  await doc.actor.update({ "prototypeToken.flags.foundry-3d-view.modelSrc": "" });
+  return out;
+}, ids.tokens.hero).catch((e) => ({ error: String(e) }));
+check("token sheet: the window fills in the model fields and the sheet saves them", sheetModel.token?.before === modelSrc && sheetModel.token.opened && Number(sheetModel.token.turn) === 90
+  && Number(sheetModel.savedToken) === 90, JSON.stringify(sheetModel));
+check("prototype token sheet: the same, for every new token of the actor", sheetModel.prototype?.opened && sheetModel.prototype.after === modelSrc
+  && sheetModel.savedProto?.[0] === modelSrc && Number(sheetModel.savedProto[1]) === 90, JSON.stringify(sheetModel));
+
 // Vision modes: darkvision shows the dark room around the token; tremorsense shows a silhouette
 const visionRes = await gm.evaluate(async (ids) => {
   const v = game.modules.get("foundry-3d-view").api._controller.view;
@@ -1486,6 +1617,30 @@ check("player: hidden token not shown", !plState.ghost);
 check("player: secret door looks like a wall", plState.secretIsWall);
 check("player: fog states (own room visible, closed room unseen)", plState.heroCellVisible && plState.roomBUnseen);
 check("player: no GM paint tools", plState.noPaintTool);
+// The character the GM chose reaches the player, who can change their own token's from the world's list
+const plModel = await pl.evaluate(async (ids) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const v = game.modules.get("foundry-3d-view").api._controller.view, id = ids.tokens.hero, doc = canvas.scene.tokens.get(id);
+  for (let i = 0; i < 80 && !v.tokens.get(id).character; i++) await wait(100);
+  const out = { shown: !!v.tokens.get(id).character, owner: doc.isOwner, browse: game.user.can("FILES_BROWSE") };
+  canvas.tokens.hud.bind(canvas.tokens.get(id));
+  await wait(1000);
+  const hud = canvas.tokens.hud.element instanceof HTMLElement ? canvas.tokens.hud.element : canvas.tokens.hud.element?.[0];
+  hud?.querySelector(".f3d-hud-model")?.click();
+  for (let i = 0; i < 40 && !document.querySelector(".f3d-model-dialog .f3d-model-file"); i++) await wait(100);
+  const dlg = document.querySelector(".f3d-model-dialog");
+  Object.assign(out, { files: dlg?.querySelectorAll(".f3d-model-file").length, importBtn: !!dlg?.querySelector('[data-do="import"]'), share: !!dlg?.querySelector('[data-do="share"]') });
+  dlg?.querySelector('[data-do="none"]')?.click();
+  await wait(200);
+  dlg?.querySelector('button[data-action="apply"]')?.click();
+  await wait(1500);
+  canvas.tokens.hud.close?.();
+  Object.assign(out, { src: doc.flags["foundry-3d-view"]?.modelSrc, back: v.tokens.get(id).card.visible && !v.tokens.get(id).character });
+  return out;
+}, ids);
+check("player: sees the character, and picks for their own token only from the world's models", plModel.shown && plModel.files === 1 && plModel.importBtn === plModel.browse && !plModel.share, JSON.stringify(plModel));
+check("player: going back to the picture", plModel.src === "" && plModel.back, JSON.stringify(plModel));
+await gm.evaluate(() => game.settings.set("foundry-3d-view", "worldModels", ""));
 await pl.screenshot({ path: join(shots, `foundry-real-${GEN}-player.png`) }).catch((e) => console.log("screenshot failed:", e.message));
 
 // Paused game: player actions are refused.

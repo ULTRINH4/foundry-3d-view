@@ -5,6 +5,8 @@
  */
 import { MODULE_ID } from "../core/constants.mjs";
 import { TOKEN_BASES, BASE_COLOR_MODES, BASE_HEIGHTS } from "../core/library.mjs";
+import { MODEL_LIMITS } from "../core/character.mjs";
+import { MODEL_FLAGS, openModelPicker } from "./model-picker.mjs";
 
 const P = `flags.${MODULE_ID}.sheet`;
 const t = (k) => game.i18n.localize(k);
@@ -14,6 +16,10 @@ const options = (list, value) => list.map(([v, l]) => `<option value="${v}"${(va
 const baseOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...TOKEN_BASES.map((k) => [k, t(`F3D.TokenBase.${k}`)])], value);
 const colorOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...BASE_COLOR_MODES.map((k) => [k, t(`F3D.BaseColor.${k}`)])], value);
 const heightOptions = (value) => options([["", t("F3D.WallConfig.UseSetting")], ...Object.keys(BASE_HEIGHTS).map((k) => [k, t(`F3D.BaseHeight.${k}`)])], value);
+const modelNumber = (key, flag, value) => {
+  const l = MODEL_LIMITS[key];
+  return `<input type="number" name="flags.${MODULE_ID}.${flag}" min="${l.min}" max="${l.max}" step="any" placeholder="${l.value}" value="${esc(value ?? "")}">`;
+};
 const filePicker = (name, value) => customElements.get("file-picker")
   ? `<file-picker name="${name}" type="any" value="${esc(value)}"></file-picker>`
   : `<input type="text" name="${name}" value="${esc(value)}" placeholder="bases/oak.png">`;
@@ -32,6 +38,13 @@ export function injectTokenConfig(app, html) {
   fs.className = "f3d-token-sheet";
   fs.innerHTML = `
     <legend>${t("F3D.TokenConfig.Legend")}</legend>
+    <div class="form-group f3d-token-model"><label>${t("F3D.TokenConfig.Model")}</label>
+      <div class="form-fields">${filePicker(`flags.${MODULE_ID}.modelSrc`, f3d.modelSrc ?? "")}</div>
+      <p class="hint">${t("F3D.TokenConfig.ModelHint")}</p></div>
+    <div class="form-group"><label>${t("F3D.TokenConfig.ModelFit")}</label>
+      <div class="form-fields">${modelNumber("scale", "modelScale", f3d.modelScale)}${modelNumber("yaw", "modelYaw", f3d.modelYaw)}${modelNumber("y", "modelY", f3d.modelY)}
+      <input type="hidden" name="flags.${MODULE_ID}.modelIdle" value="${esc(f3d.modelIdle ?? "")}"><input type="hidden" name="flags.${MODULE_ID}.modelWalk" value="${esc(f3d.modelWalk ?? "")}">
+      <button type="button" class="f3d-model-open"><i class="fa-solid fa-person"></i> ${t("F3D.TokenConfig.ModelOpen")}</button></div></div>
     <p class="hint">${t("F3D.TokenConfig.Hint")}</p>
     <div class="form-group"><label>${t("F3D.TokenConfig.Sheet")}</label><div class="form-fields">${picker}</div></div>
     <div class="form-group"><label>${t("F3D.TokenConfig.Directions")}</label>
@@ -57,4 +70,14 @@ export function injectTokenConfig(app, html) {
   // Prefer the Appearance tab (v13/v14 TokenConfig); otherwise the end of the form body.
   const tab = root.querySelector('.tab[data-tab="appearance"]') ?? root.querySelector(".tab.active") ?? root.querySelector("form") ?? root;
   tab.appendChild(fs);
+  // The "3D model" window works on the sheet's fields: they are saved with the rest of the sheet.
+  const field = (flag) => fs.querySelector(`[name="flags.${MODULE_ID}.${flag}"]`);
+  fs.querySelector(".f3d-model-open").addEventListener("click", () => {
+    openModelPicker(doc, Object.fromEntries(MODEL_FLAGS.map((k) => [k, field(k).value])), (flags) => {
+      for (const [k, v] of Object.entries(flags)) {
+        field(k).value = String(v);
+        field(k).dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+  });
 }

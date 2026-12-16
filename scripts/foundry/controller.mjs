@@ -477,7 +477,9 @@ export class Tactics3DController {
       if (!tok?.document || tok.document.parent?.id !== canvas.scene?.id) return;
       const x = Number.isFinite(tok.x) ? tok.x : tok.document.x;
       const y = Number.isFinite(tok.y) ? tok.y : tok.document.y;
-      this.view.moveToken(tok.document.id, { x, y, elevation: tok.document.elevation });
+      // v14 animates these on the document itself: right after an update they still read as before
+      const { elevation, rotation, width, height } = tok.document;
+      this.view.moveToken(tok.document.id, { x, y, elevation, rotation, width, height });
       this._queueSettle(tok);
     });
     this._on("controlToken", () => {

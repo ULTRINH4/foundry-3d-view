@@ -34,7 +34,7 @@
 /* Colours. The dark set is Foundry's own palette (its CSS variables, with the same values written
    out for the dev page, which has no Foundry); the light set is for Foundry's light interface
    theme, which the controller mirrors on the overlay as .f3d-light. One accent marks what is on. */
-#f3d-overlay, .f3d-settings-dialog, .f3d-base-dialog, .f3d-lib-dialog {
+#f3d-overlay, .f3d-settings-dialog, .f3d-base-dialog, .f3d-model-dialog, .f3d-lib-dialog {
   --f3d-bg: var(--color-cool-5-90, rgba(11, 10, 19, 0.9));
   --f3d-bg-soft: var(--color-cool-4, #302831);
   --f3d-fg: var(--color-light-2, #efe6d8);
@@ -382,6 +382,32 @@
 .f3d-base-row label { flex: 0 0 90px; }
 .f3d-base-row input[type="color"] { width: 42px; height: 28px; padding: 0; }
 .f3d-base-item.active, .f3d-lib-item:focus-visible { outline: 2px solid var(--f3d-accent, #c9593f); }
+
+/* "3D model" window of a token */
+.f3d-model-picker { display: flex; flex-direction: column; gap: 8px; }
+.f3d-model-top { display: flex; gap: 12px; }
+.f3d-model-stage { position: relative; flex: 0 0 270px; height: 270px; border-radius: 8px; background: radial-gradient(circle at 50% 35%, #3a3646, #17151d); overflow: hidden; }
+.f3d-model-stage canvas { display: block; width: 100%; height: 100%; border: none; cursor: ew-resize; touch-action: none; }
+.f3d-model-empty { position: absolute; inset: auto 12px 12px; margin: 0; color: #efe6d8; text-align: center; pointer-events: none; }
+.f3d-model-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.f3d-model-files { flex: 1; min-height: 60px; max-height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 2px; }
+.f3d-model-file { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-start; gap: 8px; height: auto; min-height: 30px; padding: 4px 8px; text-align: left; }
+.f3d-model-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f3d-model-file.active { outline: 2px solid var(--f3d-accent); outline-offset: -2px; }
+.f3d-model-buttons { display: flex; flex-direction: column; gap: 4px; }
+.f3d-model-buttons button { height: auto; min-height: 30px; line-height: 1.2; white-space: normal; }
+.f3d-model-note { margin: 0; min-height: 1.3em; font-size: 13px; }
+.f3d-model-note[data-kind="warn"], .f3d-model-note[data-kind="error"] { padding: 6px 8px; border-left: 3px solid var(--f3d-accent-2); background: var(--f3d-well); }
+.f3d-model-note[data-kind="error"] { border-left-color: var(--f3d-accent); }
+.f3d-model-fields { margin: 0; padding: 0; border: none; display: flex; flex-direction: column; gap: 6px; }
+.f3d-model-fields[disabled] { opacity: 0.5; }
+.f3d-model-row { display: flex; align-items: center; gap: 8px; }
+.f3d-model-row label { flex: 0 0 130px; }
+.f3d-model-row input[type="range"], .f3d-model-row select { flex: 1; min-width: 0; }
+.f3d-model-row output { flex: 0 0 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.f3d-model-row button { flex: 0 0 auto; width: auto; }
+.f3d-model-row button.active { outline: 2px solid var(--f3d-accent); outline-offset: -2px; }
+.f3d-token-sheet .f3d-model-open { flex: 0 0 auto; width: auto; white-space: nowrap; }
 
 /* ------------------------------------------------------------------------------------------ */
 /* The view's small panels, in the bar's look: shortcuts, welcome card, 3D assets, and the note */

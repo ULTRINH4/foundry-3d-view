@@ -23,6 +23,7 @@ import { isOverheadTile, tilePlacement, tileContainsPoint, levelFloorY } from ".
 import { mixin } from "../core/mixin.mjs";
 import { WallsPart } from "./view-walls.mjs";
 import { TokensPart } from "./view-tokens.mjs";
+import { forgetCharacters } from "./characters.mjs";
 import { TerrainPart } from "./view-terrain.mjs";
 import { LightingPart } from "./view-lighting.mjs";
 
@@ -196,6 +197,7 @@ export class View3D {
       gridLine: this._fogged(new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 })),
       hover: new THREE.LineBasicMaterial({ color: 0xffe066 }),
       ruler: new THREE.LineBasicMaterial({ color: 0xffe066, depthTest: false, transparent: true }),
+      hit: new THREE.MeshBasicMaterial(), // never drawn: the shape of a 3D character under the pointer
       ring: new THREE.MeshBasicMaterial({ color: 0xffd34d, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false }),
     };
     this.boxGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -248,7 +250,8 @@ export class View3D {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.fogUniforms, extra?.uniforms ?? {});
       // Basic/line materials only declare objectNormal under some defines; Lambert always does.
-      const hasNormal = !!material.isMeshLambertMaterial;
+      // `plain` (characters): fogged and lit by the square they stand on, whichever way a face looks.
+      const hasNormal = !!material.isMeshLambertMaterial && !extra?.plain;
       shader.vertexShader = FOG_VERTEX_PARS + shader.vertexShader.replace(
         "#include <project_vertex>",
         `#include <project_vertex>
@@ -278,9 +281,11 @@ export class View3D {
       shader.fragmentShader = (extra?.ao ? "varying float vF3dBaseH;\nvarying float vF3dSide;\nuniform float f3dAoOn;\n" : "") + FOG_FRAGMENT_PARS + shader.fragmentShader.replace(
         "#include <opaque_fragment>",
         "#include <opaque_fragment>\n" +
+          // characters keep part of their own colours in the shade, like the pictures of other tokens
+          (extra?.plain ? "  gl_FragColor.rgb = mix(gl_FragColor.rgb, diffuseColor.rgb, 0.5);\n" : "") +
           (extra?.ao ? "  gl_FragColor.rgb *= mix(1.0, mix(0.52, 1.0, smoothstep(0.0, 0.5, vF3dBaseH)), vF3dSide * f3dAoOn);\n" : "") +
           (hideUnseen ? `  if (f3dFogOn > 0.5 && ${hideUnseen === "dilate" ? "f3dFogCellDilated" : "f3dFogCell"}() < 0.04) discard;\n` : "") +
-          `  gl_FragColor.rgb = f3dApplyFog(${extra?.ao ? "f3dApplyLightK(gl_FragColor.rgb, 0.4)" : "f3dApplyLight(gl_FragColor.rgb)"});`,
+          `  gl_FragColor.rgb = f3dApplyFog(${extra?.ao || extra?.plain ? "f3dApplyLightK(gl_FragColor.rgb, 0.4)" : "f3dApplyLight(gl_FragColor.rgb)"});`,
       );
     };
     material.customProgramCacheKey = () => `f3d-fog-${hideUnseen || "show"}-${extra?.key ?? ""}${extra?.ao ? "-ao" : ""}`;
@@ -1052,7 +1057,7 @@ export class View3D {
     const targets = [this.terrainMesh, ...this.levelFloors.filter((f) => f.mesh.visible).map((f) => f.mesh)];
     for (const [, t] of this.tokens) {
       if (!t.group.visible) continue;
-      targets.push(t.card);
+      targets.push(t.character?.hit ?? t.card);
       t.base?.traverse((o) => o.isMesh && o.visible && targets.push(o));
     }
     for (const b of this.wallBatches.values()) if (b.mesh.count) targets.push(b.mesh);
@@ -1249,7 +1254,9 @@ export class View3D {
     // Billboard: parallel to the screen (tilted back by the camera's elevation), like FFT/Doom.
     const billboardLean = Math.PI / 2 - polar;
     for (const [, t] of this.tokens) {
+      const fromX = t.group.position.x, fromZ = t.group.position.z;
       this._stepToken(t, dt, k);
+      this._stepCharacter(t, fromX, fromZ, dt);
       const faceYaw = tokenFacingYaw(t.data.rotation);
       let l = lean, ff = f;
       if (facing === SPRITE_FACING.BILLBOARD) {
@@ -1262,8 +1269,9 @@ export class View3D {
         t.yaw.rotation.y = yaw;
       }
       t.pivot.rotation.x = -l;
-      // When lying down, slide the card so its centre (not its foot) sits on the token.
-      t.pivot.position.set(0, ff * 0.08, (ff * Math.abs(t.card.scale.y)) / 2);
+      // When lying down, slide the card so its centre (not its foot) sits on the token, on top of
+      // the base (which would hide it otherwise).
+      t.pivot.position.set(0, ff * (t.card.position.y + 0.02), ff * (Math.abs(t.card.scale.y) / 2 + t.card.position.y));
       // Directional / animated sprite sheet: pick the cell for this view angle and time.
       if (t.sheetTex) {
         const sh = t.data.sheet;
@@ -1389,6 +1397,7 @@ export class View3D {
       m.needsUpdate = true;
     }
     this.ambience.setParticleScale(this.quality.particles);
+    this._refreshModels();
     this._applyShadows();
     this._fps.reset();
   }
@@ -1429,6 +1438,7 @@ export class View3D {
     this.onContextLost = this.onContextRestored = null;
     this._resizeObserver.disconnect();
     this.clear();
+    forgetCharacters();
     for (const m of this._fogDepth.values()) m.dispose();
     this._fogDepth.clear();
     this.controls.dispose();

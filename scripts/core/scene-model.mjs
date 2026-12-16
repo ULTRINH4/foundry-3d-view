@@ -21,6 +21,7 @@ import { normalizeHeightMap } from "./heights.mjs";
 import { wallData } from "./walls.mjs";
 import { MODULE_ID } from "./constants.mjs";
 import { sheetData } from "./sprites.mjs";
+import { tokenModelData } from "./character.mjs";
 import { tileData, lightData, tokenLightData, levelsFromScene, levelIndexFor, hasNativeLevels } from "./scene-extras.mjs";
 
 /** Normalize a token document (or plain object) to what the renderer needs. */
@@ -49,6 +50,8 @@ export function tokenData(doc) {
     baseColor: doc.flags?.[MODULE_ID]?.baseColor || null,
     baseSrc: doc.flags?.[MODULE_ID]?.baseSrc || null,
     baseHeight: doc.flags?.[MODULE_ID]?.baseHeight || null,
+    // Optional 3D model shown instead of the picture (Token config, "3D model" window).
+    model: tokenModelData(doc.flags?.[MODULE_ID]),
   };
 }
 

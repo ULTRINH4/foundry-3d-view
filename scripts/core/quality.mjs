@@ -7,9 +7,9 @@
 export const QUALITY_LEVELS = Object.freeze(["low", "medium", "high"]);
 
 export const QUALITY = Object.freeze({
-  low: Object.freeze({ pixelRatio: 1, normalMaps: false, particles: 0.35, flicker: false, wallShading: false, shadows: 0 }),
-  medium: Object.freeze({ pixelRatio: 1.25, normalMaps: true, particles: 0.6, flicker: true, wallShading: true, shadows: 1024 }),
-  high: Object.freeze({ pixelRatio: 2, normalMaps: true, particles: 1, flicker: true, wallShading: true, shadows: 2048 }),
+  low: Object.freeze({ pixelRatio: 1, normalMaps: false, particles: 0.35, flicker: false, wallShading: false, shadows: 0, models: false }),
+  medium: Object.freeze({ pixelRatio: 1.25, normalMaps: true, particles: 0.6, flicker: true, wallShading: true, shadows: 1024, models: true }),
+  high: Object.freeze({ pixelRatio: 2, normalMaps: true, particles: 1, flicker: true, wallShading: true, shadows: 2048, models: true }),
 });
 
 export function normalizeQuality(q) {

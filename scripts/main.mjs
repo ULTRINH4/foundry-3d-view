@@ -8,6 +8,7 @@ import { installLibraryButtons, injectSettingsButtons } from "./foundry/library-
 import { injectSceneConfig } from "./foundry/scene-config.mjs";
 import { settingsMenuClass, openSettingsMenu } from "./foundry/settings-menu.mjs";
 import { injectTokenHudButton } from "./foundry/base-picker.mjs";
+import { injectModelHudButton } from "./foundry/model-picker.mjs";
 import { TOKEN_BASES } from "./core/library.mjs";
 import { injectTokenConfig } from "./foundry/token-config.mjs";
 import { injectTileConfig, exportModelsToData } from "./foundry/tile-config.mjs";
@@ -147,6 +148,14 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "worldBases", {
     name: "F3D.Settings.WorldBases.Name",
     hint: "F3D.Settings.WorldBases.Hint",
+    scope: "world",
+    config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
+    type: String,
+    default: "",
+  });
+  game.settings.register(MODULE_ID, "worldModels", {
+    name: "F3D.Settings.WorldModels.Name",
+    hint: "F3D.Settings.WorldModels.Hint",
     scope: "world",
     config: false, // shown in the "Configure 3D View" window (settings-menu.mjs)
     type: String,
@@ -462,6 +471,8 @@ Hooks.on("renderSettingsConfig", (app, html) => injectSettingsButtons(html));
 Hooks.on("renderSceneConfig", (app, html) => injectSceneConfig(app, html));
 // "3D base" button in Foundry's Token HUD: pick a base, a world base, or import one
 Hooks.on("renderTokenHUD", (hud, html) => injectTokenHudButton(hud, html));
+// "3D model" button: a .glb instead of the token's picture
+Hooks.on("renderTokenHUD", (hud, html) => injectModelHudButton(hud, html));
 // A prop placed with the 3D asset tool can bring its own light: remove it with the prop.
 Hooks.on("deleteTile", (doc) => {
   const gm = game.users?.activeGM;

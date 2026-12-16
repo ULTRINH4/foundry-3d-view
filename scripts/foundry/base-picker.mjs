@@ -12,7 +12,7 @@ const esc = (v) => foundry.utils.escapeHTML?.(String(v ?? "")) ?? String(v ?? ""
 const F = (k) => `flags.${MODULE_ID}.${k}`;
 
 /** Can this user pick files from the server (Foundry's "Use File Browser" permission)? */
-function canBrowse() {
+export function canBrowse() {
   try {
     return game.user.isGM || game.user.can("FILES_BROWSE");
   } catch {
@@ -135,9 +135,10 @@ export function injectTokenHudButton(hud, html) {
   const doc = hud.object?.document;
   if (!root || !doc?.isOwner || root.querySelector(".f3d-hud-base")) return;
   const col = root.querySelector(".col.right") ?? root.querySelector(".right") ?? root;
-  const btn = document.createElement("div");
+  const btn = document.createElement("button");
+  btn.type = "button";
   btn.className = "control-icon f3d-hud-base";
-  btn.dataset.tooltip = t("F3D.BasePicker.Title");
+  btn.ariaLabel = btn.dataset.tooltip = t("F3D.BasePicker.Title");
   btn.innerHTML = '<i class="fa-solid fa-circle-dot"></i>';
   btn.addEventListener("click", (ev) => {
     ev.preventDefault();

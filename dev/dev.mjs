@@ -14,6 +14,7 @@ import { createHud } from "../scripts/ui/hud.mjs";
 import { createInteraction } from "../scripts/ui/interact.mjs";
 import { modelFromJSON } from "../scripts/core/scene-model.mjs";
 import { getHeight } from "../scripts/core/heights.mjs";
+import { tokenModelData } from "../scripts/core/character.mjs";
 import { drawDungeon, drawToken, drawBalcony, drawRug, drawRoof, drawBricks, drawPlanks, drawSpriteSheet } from "./art.mjs";
 import { losVisibilityTest, visibleCells, fogStates, FOG, computeLOS, pointInPolygon } from "../scripts/core/vision.mjs";
 import { lightLevels } from "../scripts/core/lighting.mjs";
@@ -100,6 +101,16 @@ if (devTheme) {
   view.setSky(st.sky);
 }
 await view.load(model);
+// ?characters=1: hero, mage and goblin as 3D characters (animated, only walking, without animation)
+if (params.has("characters")) {
+  const { characterFile } = await import("./character.mjs");
+  for (const [id, clips, rotation] of [["hero", "both", 0], ["mage", "walk", -45], ["goblin", "none", 90]]) {
+    const tok = model.tokens.find((tk) => tk.id === id);
+    tok.rotation = rotation;
+    tok.model = tokenModelData({ modelSrc: params.get("model") || (await characterFile({ clips })) });
+    await view.upsertToken(tok);
+  }
+}
 if (devTheme) view.setDust(resolveSceneStyle({}, { theme: devTheme }).dust);
 if (params.has("weather")) view.setWeather(params.get("weather"));
 
@@ -789,6 +800,165 @@ async function runSelfTest() {
   r.detectedSilhouette = gob.outline?.visible && gob.card.material.color.getHex() === 0x1a1a1a;
   view.setTokenDetected("goblin", false);
   r.detectedRestores = !gob.outline.visible && gob.card.material.color.getHex() === 0xffffff;
+
+  // 8i-b. 3D characters: a .glb instead of the picture
+  {
+    const { characterFile, brokenFile } = await import("./character.mjs");
+    const settle = async () => {
+      for (let i = 0; i < 100 && view._loads > 0; i++) await new Promise((ok) => setTimeout(ok, 20));
+      view._loop(view._last + 33);
+    };
+    const step = (n, ms = 33) => { for (let i = 0; i < n; i++) view._loop(view._last + ms); };
+    const hero0 = model.tokens.find((tk) => tk.id === "hero");
+    const file = await characterFile();
+    const md = (o = {}) => tokenModelData({ modelSrc: file, ...o });
+    const hero = () => view.tokens.get("hero");
+    const lightsBefore = (() => { let n = 0; view.scene.traverse((o) => o.isLight && n++); return n; })();
+    view.upsertToken({ ...hero0, model: md() });
+    r.characterPictureWhileLoading = hero().card.visible && !hero().character;
+    await settle();
+    const c = hero().character;
+    r.characterReplacesPicture = !!c && !hero().card.visible;
+    r.characterHeightOfPicture = Math.abs(c.height - Math.abs(hero().card.scale.y)) < 0.01;
+    const box = () => new THREE.Box3().setFromObject(hero().character.root, true);
+    r.characterFeetOnBase = Math.abs(box().min.y - hero().group.position.y - hero().baseTop) < 0.02;
+    r.characterKeepsBase = hero().base.userData.style === "mini";
+    r.characterNoLightsFromFile = (() => { let n = 0; view.scene.traverse((o) => o.isLight && n++); return n === lightsBefore; })();
+    r.characterPlainMaterials = c.meshes.every((m) => m.material.isMeshLambertMaterial);
+    r.characterFindsClips = c.clips.idle === "Armature|Idle" && c.clips.walk === "Armature|Walk";
+    r.characterCastsShadow = c.meshes.every((m) => m.castShadow);
+
+    // two tokens share the file but not the body
+    const mage0 = model.tokens.find((tk) => tk.id === "mage");
+    await view.upsertToken({ ...mage0, model: md() });
+    await settle();
+    const c2 = view.tokens.get("mage").character;
+    r.characterFileShared = c2.asset === c.asset && c2.meshes[0].geometry === c.meshes[0].geometry;
+    r.characterBodiesApart = c2.meshes[0].skeleton !== c.meshes[0].skeleton && c2.meshes[0].material !== c.meshes[0].material;
+
+    // it walks: turns to where it goes, plays the walk, stays on its square, keeps looking there
+    const turnOff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    const g = model.grid, col = Math.round((hero0.x - g.sceneX) / g.size), row = Math.round((hero0.y - g.sceneY) / g.size);
+    step(20);
+    r.characterLooksByRotation = turnOff(c.root.rotation.y, -(hero0.rotation ?? 0) * Math.PI / 180) < 0.01;
+    view.moveTokenAlong("hero", [0, 1, 2, 3].map((i) => ({ col: col + i, row })));
+    step(12);
+    r.characterWalks = c.walk > 0.8 && turnOff(c.root.rotation.y, Math.PI / 2) < 0.15;
+    const ctr = box().getCenter(new THREE.Vector3());
+    r.characterStaysOnToken = Math.hypot(ctr.x - hero().group.position.x, ctr.z - hero().group.position.z) < 0.3;
+    step(60);
+    r.characterStops = c.walk < 0.01 && turnOff(c.root.rotation.y, Math.PI / 2) < 0.02;
+    // rebuilt from its document where it stands: still looks where it walked; rotating it wins
+    const there = { ...hero().data };
+    view.removeToken("hero");
+    await view.upsertToken(there);
+    await settle();
+    step(5);
+    r.characterHeadingSurvivesRebuild = turnOff(hero().character.root.rotation.y, Math.PI / 2) < 0.02;
+    await view.upsertToken({ ...there, rotation: 180 });
+    step(30);
+    r.characterRotationWins = turnOff(hero().character.root.rotation.y, Math.PI) < 0.02;
+    // put somewhere else at once (not a step): it doesn't turn
+    view.moveToken("hero", { x: hero0.x, y: hero0.y }, { snap: true });
+    step(5);
+    r.characterTeleportKeepsLook = turnOff(hero().character.root.rotation.y, Math.PI) < 0.02 && hero().character.walk < 0.01;
+
+    // the window's controls
+    const tall = hero().character.height;
+    await view.upsertToken({ ...hero0, model: md({ modelScale: 2, modelYaw: 90, modelY: 0.5, modelIdle: "-" }) });
+    const h2 = hero().character;
+    r.characterControls = Math.abs(h2.height - tall * 2) < 0.01 && Math.abs(h2.fit.rotation.y - Math.PI / 2) < 1e-6 && h2.lift === 0.5 && h2.clips.idle === null;
+    r.characterNameplateAbove = view.figureTop(hero()) > tall * 2 + 0.4;
+    await view.upsertToken({ ...hero0, model: md() });
+
+    // under the pointer
+    view.setCameraMode("free");
+    step(3);
+    const rect = view.tokenScreenRect("hero");
+    const hitTok = view.pick(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    r.characterPicked = hitTok?.type === "token" && hitTok.id === "hero";
+
+    // ghost, silhouette, and back
+    view.setTokenVisibility("hero", true, true);
+    const mat = hero().character.meshes[0].material;
+    r.characterGhost = mat.transparent && mat.opacity < 0.5 && !hero().character.meshes[0].castShadow;
+    view.setTokenVisibility("hero", true, false);
+    r.characterSolidAgain = !mat.transparent && mat.opacity === 1 && hero().character.meshes[0].castShadow;
+    view.setTokenDetected("hero", true);
+    r.characterSilhouette = hero().character.meshes[0].material === view.materials.silhouette && !hero().outline.visible && !hero().card.visible;
+    step(1);
+    view.setTokenDetected("hero", false);
+    r.characterSilhouetteEnds = hero().character.meshes[0].material === mat;
+
+    // the low quality preset shows the picture
+    const q0 = view.options.quality;
+    view.setQuality("low");
+    r.characterLowShowsPicture = !hero().character && hero().card.visible;
+    view.setQuality(q0);
+    await settle();
+    r.characterBackWithQuality = !!hero().character && !hero().card.visible;
+
+    // a model without animations rocks while it moves; one that only walks stands in its walk
+    await view.upsertToken({ ...hero0, model: tokenModelData({ modelSrc: await characterFile({ clips: "none" }) }) });
+    await settle();
+    r.characterStillModel = hero().character.mixer === null;
+    view.moveTokenAlong("hero", [0, 1, 2].map((i) => ({ col: col + i, row })));
+    let rock = 0;
+    for (let i = 0; i < 12; i++) {
+      step(1);
+      rock = Math.max(rock, Math.abs(hero().character.root.rotation.z));
+    }
+    r.characterRocks = rock > 0.02;
+    step(60);
+    r.characterRockEnds = Math.abs(hero().character.root.rotation.z) < 1e-3;
+    await view.upsertToken({ ...hero0, model: tokenModelData({ modelSrc: await characterFile({ clips: "walk" }) }) });
+    await settle();
+    r.characterOnlyWalk = hero().character.clips.idle === null && !!hero().character.idleAction && !!hero().character.walkAction;
+
+    // a file that cannot be used: the picture stays
+    const warn = console.warn;
+    let warned = 0;
+    console.warn = () => warned++;
+    await view.upsertToken({ ...hero0, model: tokenModelData({ modelSrc: brokenFile() }) });
+    await settle();
+    console.warn = warn;
+    r.characterBrokenShowsPicture = !hero().character && hero().card.visible && !!hero().modelError && warned === 1;
+
+    // the window's preview
+    const { createCharacterPreview, characterAsset } = await import("../scripts/render/characters.mjs");
+    const cv = document.createElement("canvas");
+    cv.style.cssText = "position:fixed;left:0;top:0;width:200px;height:200px";
+    document.body.append(cv);
+    const preview = createCharacterPreview(cv);
+    preview.show(await characterAsset(file));
+    preview.set({ scale: 1.5, yaw: 45, y: 0.1 });
+    r.characterPreview = Math.abs(preview.character.height - 1.5) < 0.01 && preview.character.lift === 0.1;
+    preview.dispose();
+    cv.remove();
+
+    await view.upsertToken({ ...hero0 });
+    await view.upsertToken({ ...mage0 });
+    r.characterRemoved = !hero().character && hero().card.visible;
+    step(40);
+  }
+
+  // 8i-c. seen from straight above, the pictures lie on top of their bases (not inside them), centred
+  {
+    const tilt = view.topDown;
+    if (!tilt) hud.button("topDown").click();
+    for (const [base, height] of [["mini", "normal"], ["stone", "tall"], ["none", "normal"]]) {
+      view.setTokenBase({ style: base, height });
+      frames(40);
+      const e = view.tokens.get("hero");
+      e.group.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(e.card), c = b.getCenter(new THREE.Vector3());
+      r[`flatCardAbove_${base}`] = b.min.y > e.group.position.y + e.baseTop + 0.005;
+      r[`flatCardCentred_${base}`] = Math.hypot(c.x - e.group.position.x, c.z - e.group.position.z) < 0.02;
+    }
+    view.setTokenBase({ style: "mini", height: "normal" });
+    if (!tilt) hud.button("topDown").click();
+    frames(40);
+  }
 
   // 8j. calm cutaway: nothing changes while the camera moves; panning doesn't move the focus;
   // a wall that just changed holds; per-wall overrides; C cycles the wall modes

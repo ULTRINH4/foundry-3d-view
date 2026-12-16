@@ -48,7 +48,22 @@ O botão **?** lista todos os atalhos, e a engrenagem abre as configurações. S
 - **Aparência da cena.** Na configuração da cena, a seção **Visão 3D** tem os temas de ambientação (Masmorra, Taverna, Castelo, Caverna, Vila, Mansão, Nave sci-fi). Um clique define paredes, portas, janelas, céu e poeira.
 - **Texturas e alturas por parede.** A ficha de configuração de cada parede tem os campos **Textura 3D** e **Altura 3D** (0,5 é uma meia parede). Para mudar várias de uma vez, selecione as paredes e use o botão do rolo de pintura nos controles de parede.
 - **Objetos 3D.** Na faixa **Construir**, o botão **Objetos** abre 33 objetos prontos (árvores, móveis, barris, fogueira…). Escolha um e clique nos quadrados. Com um objeto selecionado: **R** gira, **+ / −** muda o tamanho, **Delete** apaga.
+- **Personagens 3D.** Veja [Usar um personagem 3D](#usar-um-personagem-3d-tripo-meshy-blender). Para os jogadores que não podem navegar nos arquivos do servidor, ponha os modelos na lista **Modelos do mundo** (o botão está na própria janela **Modelo 3D**).
 - **Níveis (v14).** A visão 3D acompanha o nível que você está vendo no Foundry.
+
+## Usar um personagem 3D (Tripo, Meshy, Blender…)
+
+Um token pode aparecer no 3D como um modelo, no lugar da imagem. No mapa 2D nada muda.
+
+1. **Gere e baixe o personagem.** No site do Tripo, exporte em **GLB**. Serve qualquer arquivo `.glb`, de qualquer programa. Se o site oferecer animações, inclua uma de parado e uma de andar.
+2. **Abra a janela.** Clique com o botão direito no token e depois no botão **Modelo 3D** (o bonequinho). Para valer em todos os tokens novos do personagem, use o mesmo campo na ficha do **token protótipo** do ator.
+3. **Escolha o arquivo.** O botão **Escolher arquivo…** abre os arquivos do Foundry, onde você também envia o `.glb`.
+4. **Ajuste.** A prévia mostra o personagem; arraste para olhar em volta. A **seta no chão é a frente**: se ele estiver de lado, corrija em **Giro**. Há também **Tamanho** e **Altura sobre a base**.
+5. Clique em **Aplicar**.
+
+O personagem vira para onde anda e fica olhando para lá. Se você girar o token no Foundry, ele acompanha. As animações de parado e de andar são achadas pelo nome; se não forem as certas, escolha outras na janela. Modelo sem animação desliza com um leve balanço, como uma miniatura.
+
+**Arquivos pesados** deixam o jogo lento: 20 mil faces e texturas de 1024 ou 2048 pixels bastam para um token. A janela avisa quando o arquivo passa do razoável. Arquivos comprimidos (Draco, meshopt ou KTX2) não são aceitos.
 
 ## Atalhos
 
@@ -70,7 +85,7 @@ Os atalhos valem com o mouse sobre a visão 3D.
 | **Clique em uma porta** | Abre ou fecha |
 | **Segurar o clique no chão** | Sinaliza aquele ponto para todos. Mestre com Shift: leva a visão de todos até lá |
 | **T** | Marca como alvo o token sob o ponteiro (Shift mantém os outros) |
-| **Botão direito no seu token** | Abre o Token HUD do Foundry (e a escolha da Base 3D) |
+| **Botão direito no seu token** | Abre o Token HUD do Foundry (e a escolha da **Base 3D** e do **Modelo 3D**) |
 | **Botão direito fora de um token** | Solta a seleção |
 | **R · + / − · Delete** | Mestre, com um objeto 3D selecionado: girar, redimensionar, apagar |
 
@@ -88,6 +103,9 @@ Ele fica nos controles de token, o primeiro grupo da barra da esquerda. O atalho
 **A visão 3D está lenta.**
 Em **Configurar Visão 3D › Desempenho**, troque a qualidade para **Média** ou **Baixa**. Na aba **Ambiente** você também pode desligar sombras, clima e poeira. Quando a taxa de quadros fica baixa por um tempo, o próprio módulo sugere uma qualidade mais leve.
 
+**Escolhi um modelo 3D, mas continua aparecendo a imagem.**
+A imagem aparece enquanto o arquivo carrega, quando ele não pôde ser usado (a janela **Modelo 3D** diz o motivo) e na qualidade **Baixa**.
+
 **A tela 3D ficou vazia, com um aviso sobre o contexto gráfico.**
 O navegador pausou o desenho 3D. Isso acontece, por exemplo, quando o driver de vídeo reinicia ou o notebook volta da suspensão. Normalmente a visão volta sozinha em instantes. Se não voltar, clique em **Reabrir a visão 3D**.
 
@@ -95,7 +113,7 @@ O navegador pausou o desenho 3D. Isso acontece, por exemplo, quando o driver de 
 Não. Cada jogador vê o que o token dele vê, com névoa de guerra, como no 2D. O Mestre vê tudo, a não ser que selecione um token com visão.
 
 **O módulo muda a minha cena?**
-A cena 2D não muda. O módulo guarda só o que é dele: as alturas dos quadrados, o tema e as texturas da cena, a textura e a altura de cada parede, a base de cada token. Os objetos 3D são tiles comuns do Foundry.
+A cena 2D não muda. O módulo guarda só o que é dele: as alturas dos quadrados, o tema e as texturas da cena, a textura e a altura de cada parede, a base e o modelo 3D de cada token. Os objetos 3D são tiles comuns do Foundry.
 
 **Funciona com o meu sistema de jogo?**
 Sim. O módulo usa só o que é do próprio Foundry (cena, paredes, tokens, luzes). Os testes automáticos rodam com o sistema Call of Cthulhu 7ª edição no Foundry v14.

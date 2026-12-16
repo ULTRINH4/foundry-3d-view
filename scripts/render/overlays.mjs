@@ -209,7 +209,7 @@ export class PlayOverlays {
     for (const [id, l] of this.labels) {
       const e = this.view.tokens.get(id);
       if (!e) continue;
-      l.sprite.position.y = (e.card.position.y ?? 0.06) + Math.abs(e.card.scale.y) + 0.34;
+      l.sprite.position.y = this.view.figureTop(e) + 0.34;
     }
   }
 
