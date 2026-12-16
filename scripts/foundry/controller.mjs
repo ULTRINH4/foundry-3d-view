@@ -21,6 +21,7 @@ import { EffectsBridge } from "./effects-bridge.mjs";
 import { FoundryLightSampler } from "./light-sampler.mjs";
 import { openSettingsMenu } from "./settings-menu.mjs";
 import { createDemoScene } from "./demo-scene.mjs";
+import { exportHeights, importHeights } from "./height-files.mjs";
 import { openForPlayers } from "./open-for-players.mjs";
 import { interfaceBoxes, interfaceIsLight, interfaceSignature } from "./interface.mjs";
 import { lowerQuality } from "../core/quality.mjs";
@@ -42,7 +43,7 @@ export class Tactics3DController {
     this._hooks = [];
     this._visTimer = null;
     this._saveTimer = null;
-    this._pendingHeights = null;
+    this._pendingHeights = null; // { scene, map } painted and not saved yet
     this._opening = null;
     this._explored = new Map(); // sceneId -> Uint8Array (fog memory for this session)
     this.effects = new EffectsBridge();
@@ -150,13 +151,14 @@ export class Tactics3DController {
         },
       });
     }
-    const distance = canvas.dimensions.distance ?? canvas.scene.grid.distance;
+    const scene = canvas.scene; // the one this bar paints: each scene gets a bar of its own
+    const distance = canvas.dimensions.distance ?? scene.grid.distance;
     this.hud = createHud(this.overlay, {
       view: this.view,
       t,
       isGM: game.user.isGM,
       step: Math.round((Number(game.settings.get(MODULE_ID, "heightStep")) || 0.5) * distance * 1000) / 1000,
-      unitLabel: canvas.scene.grid?.units ?? "",
+      unitLabel: scene.grid?.units ?? "",
       levels: this.model.levels,
       viewedLevelIndex: this.model.viewedLevelIndex,
       initial: {
@@ -172,7 +174,9 @@ export class Tactics3DController {
       },
       getWalls: () => Array.from(canvas.scene.walls).map(wallData).filter((w) => !w.levelIndex),
       getFocus: () => this._focusPoint(),
-      onHeightsChanged: (h) => this._queueSaveHeights(h),
+      onHeightsChanged: (h) => this._queueSaveHeights(scene, h),
+      onImportHeights: () => this._importHeights(scene),
+      onExportHeights: () => exportHeights(scene, this.view.getHeights()),
       onClose: () => this.close(),
       onToggleAssets: game.user.isGM ? () => this.assets?.toggle() : undefined,
       showWelcome: !game.settings.get(MODULE_ID, "seenWelcome"),
@@ -544,7 +548,8 @@ export class Tactics3DController {
       const raw = foundry.utils.getProperty(changes, `flags.${MODULE_ID}.heights`);
       if (raw !== undefined) {
         const next = normalizeHeightMap(doc.getFlag(MODULE_ID, "heights"), this.view.grid.cols, this.view.grid.rows);
-        if (!this._pendingHeights || heightMapsEqual(next, this._pendingHeights)) this.view.setHeights(next);
+        const pending = this._pendingHeights?.scene === doc ? this._pendingHeights.map : null;
+        if (!pending || heightMapsEqual(next, pending)) this.view.setHeights(next);
       }
       if (foundry.utils.hasProperty(changes, "environment") || "darkness" in changes) this._refreshDarkness();
       if ("tokenVision" in changes) this._queueFog();
@@ -584,21 +589,31 @@ export class Tactics3DController {
   }
 
   /* ---------------------------------------------------------------------------------------- */
-  /* Heights persistence                                                                      */
+  /* Heights: saving them in the scene, and the Import button                                 */
   /* ---------------------------------------------------------------------------------------- */
 
-  _queueSaveHeights(heights) {
-    this._pendingHeights = heights;
+  /** `scene` comes along because the GM may be on another one by the time it is saved. */
+  _queueSaveHeights(scene, map) {
+    this._pendingHeights = { scene, map };
     clearTimeout(this._saveTimer);
     this._saveTimer = setTimeout(() => this._flushHeights(), 400);
   }
 
   _flushHeights() {
     clearTimeout(this._saveTimer);
-    const heights = this._pendingHeights;
+    const pending = this._pendingHeights;
     this._pendingHeights = null;
-    if (!heights || !game.user.isGM || !canvas.scene) return;
-    canvas.scene.update({ [`flags.${MODULE_ID}.heights`]: { cols: heights.cols, rows: heights.rows, data: heights.data } });
+    if (!pending || !game.user.isGM) return;
+    const { cols, rows, data } = pending.map;
+    pending.scene.update({ [`flags.${MODULE_ID}.heights`]: { cols, rows, data } });
+  }
+
+  /** Heights from a file, as one step of the toolbar's Undo, unless the GM left the scene meanwhile. */
+  _importHeights(scene) {
+    return importHeights(scene, {
+      getHeights: () => (this.hud && canvas.scene === scene ? this.view.getHeights() : null),
+      apply: (map) => this.hud.applyHeights(map),
+    });
   }
 }
 

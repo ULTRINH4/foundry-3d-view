@@ -12,7 +12,7 @@
 // a real scene (walls, doors, actors + tokens, lights, tiles, heights), then tests the 3D view as the
 // GM and as a player in a second browser session, with real mouse and keyboard input.
 import { chromium } from "playwright-core";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findBrowser, glArgs } from "./browser.mjs";
@@ -743,6 +743,82 @@ await atRest(1500);
 await atRest(3000); // debounce + server round trip
 check("undo restores the scene flag", (await gm.evaluate(() => canvas.scene.getFlag("foundry-3d-view", "heights").data[9 * 24 + 11])) === hBefore);
 await gm.locator('.f3d-btn[data-key="painting"]').click();
+
+// The painted heights as a .json file, through the browser's own download and file window
+{
+  const flag = () => gm.evaluate(() => canvas.scene.getFlag("foundry-3d-view", "heights"));
+  const start = await flag();
+  const isStart = async () => JSON.stringify(await flag()) === JSON.stringify(start);
+  const download = async (act) => {
+    const [file] = await Promise.all([gm.waitForEvent("download", { timeout: 15000 }), act()]);
+    return { name: file.suggestedFilename(), text: readFileSync(await file.path(), "utf8") };
+  };
+  /** Import a file; the buttons of the question it raised (none when it went straight in) and the notices. */
+  const importFile = async (name, content) => {
+    await gm.evaluate(() => ui.notifications.clear());
+    const [chooser] = await Promise.all([gm.waitForEvent("filechooser", { timeout: 15000 }), gm.locator('.f3d-btn[data-key="importHeights"]').click()]);
+    await chooser.setFiles({ name, mimeType: "application/json", buffer: Buffer.from(typeof content === "string" ? content : JSON.stringify(content)) });
+    await atRest(800);
+    return gm.evaluate(() => ({
+      asks: [...document.querySelectorAll(".application.dialog footer button[data-action]")].map((b) => b.dataset.action).join(),
+      first: document.querySelector(".application.dialog footer button[data-action][autofocus]")?.dataset.action,
+      notes: [...document.querySelectorAll("#notifications .notification")].map((n) => n.textContent.trim()).join(" | "),
+    }));
+  };
+  const answer = async (action) => {
+    await gm.locator(`.application.dialog footer button[data-action="${action}"]`).click();
+    await atRest(1500); // debounce + server round trip
+  };
+  const undo = async () => {
+    await gm.locator('.f3d-btn[data-key="undo"]').click();
+    await atRest(1500);
+  };
+
+  const out = await download(() => gm.locator('.f3d-btn[data-key="exportHeights"]').click());
+  const drawing = JSON.parse(out.text);
+  check("heights file: Export downloads a .json named after the scene, with the map drawn in it", out.name === "f3d-sample-heights.json" && drawing.distance === 5 && drawing.units === "ft"
+    && drawing.heights.length === start.rows && JSON.stringify(drawing.heights.flat()) === JSON.stringify(start.data), out.text.slice(0, 160).replace(/\s+/g, " "));
+  const again = await importFile(out.name, out.text);
+  const scene = await download(() => gm.evaluate(() => canvas.scene.exportToJSON()));
+  const fromScene = await importFile(scene.name, scene.text);
+  check("heights file: the same heights are recognised, in that file and in a scene exported by Foundry", !again.asks && /already/.test(again.notes) && !fromScene.asks && /already/.test(fromScene.notes) && await isStart(),
+    JSON.stringify({ again, fromScene }));
+
+  drawing.heights[2][2] += 7.5;
+  const asked = await importFile("by-hand.json", drawing);
+  await answer("cancel");
+  const cancelled = await isStart();
+  await importFile("by-hand.json", drawing);
+  await answer("keep");
+  const changed = (await flag()).data.flatMap((v, i) => (v !== start.data[i] ? [[i, v]] : []));
+  const ground = await gm.evaluate(() => { const v = game.modules.get("foundry-3d-view").api._controller.view, g = v.grid; return v.terrainYAt(g.sceneX + 2.5 * g.size, g.sceneY + 2.5 * g.size) * g.distance; });
+  await undo();
+  check("heights file: Import asks before replacing painted heights, saves them in the scene, and Undo takes it back",
+    asked.asks === "keep,cancel" && cancelled && JSON.stringify(changed) === JSON.stringify([[2 * 24 + 2, drawing.heights[2][2]]]) && ground === drawing.heights[2][2] && await isStart(),
+    JSON.stringify({ asked, cancelled, changed, ground }));
+
+  // the same map on a coarser grid, in metres, with a hole: 1.5 m a square there, 5 ft here
+  const coarse = { distance: 1.5, units: "m", heights: Array.from({ length: start.rows / 2 }, (_, r) => Array.from({ length: start.cols / 2 }, (_, c) => (r === 0 && c === 0 ? -3 : r === c ? 3 : 0))) };
+  const other = await importFile("coarse.json", coarse);
+  await gm.screenshot({ path: join(shots, `foundry-real-${GEN}-heights-import.png`) }).catch((e) => console.log("screenshot failed:", e.message));
+  await answer("stretch");
+  const wide = await flag();
+  const fits = wide.cols === start.cols && wide.rows === start.rows
+    && wide.data.every((v, i) => { const c = i % wide.cols, r = Math.floor(i / wide.cols), k = Math.floor(c / 2); return v === (k === Math.floor(r / 2) && k > 0 ? 10 : 0); });
+  const said = await gm.evaluate(() => document.querySelector("#notifications .notification")?.textContent.trim());
+  await undo();
+  check("heights file: another size and unit: asks to stretch or keep, two squares high stays two squares high", other.asks === "stretch,keep,cancel" && other.first === "stretch" && fits && /1\.5 m.*5 ft/.test(said ?? "") && await isStart(),
+    JSON.stringify({ other, fits, said }));
+
+  const broken = [["{ heights: [", /not a valid/], [{ name: "x" }, /no painted heights/], [[[0, 0], [0]], /row 2 has 1/], [[[0, "<b>tall</b>"]], /row 1, square 2: "<b>tall<\/b>" is not a height/]];
+  const errors = [];
+  for (const [content, says] of broken) {
+    const r = await importFile("broken.json", content);
+    errors.push(!r.asks && says.test(r.notes) ? "" : JSON.stringify(r));
+  }
+  check("heights file: a file that cannot be used says why and changes nothing", errors.every((x) => !x) && await isStart(), errors.join(" "));
+  await gm.evaluate(() => ui.notifications.clear());
+}
 await gm.locator('.f3d-btn[data-key="gm"]').click();
 await gm.locator('.f3d-btn[data-key="topDown"]').click();
 await gm.evaluate(() => game.modules.get("foundry-3d-view").api._controller.view.resetCamera());
@@ -2310,6 +2386,17 @@ if (GEN >= "v14") {
     && demo.theme === "dungeon" && demo.view.stone === "tex:repeat:1:f3d:wall/dungeon-stone", JSON.stringify(demo?.view));
   check("demo scene: asking again finds it instead of making another", !!demo?.once);
   check("demo scene: only the GM is taken there (viewed, not activated)", !!demo?.notActive && (await pl.evaluate(() => canvas.scene?.id)) === playerScene);
+  // Painted just before going to another scene: saved on the scene it was painted on, not on the new one
+  const late = await gm.evaluate(async (back) => {
+    const from = canvas.scene, to = game.scenes.get(back);
+    const heights = (s) => JSON.stringify(s.getFlag("foundry-3d-view", "heights") ?? null);
+    const before = [heights(from), heights(to)];
+    document.querySelector('.f3d-btn[data-key="autoOutside"]').click();
+    await to.view();
+    await new Promise((r) => setTimeout(r, 2000));
+    return { moved: canvas.scene === to, saved: heights(from) !== before[0], otherAsItWas: heights(to) === before[1] };
+  }, playerScene);
+  check("heights painted right before switching scene are saved on their own scene", late.moved && late.saved && late.otherAsItWas, JSON.stringify(late));
   await gm.evaluate(async (back) => {
     game.modules.get("foundry-3d-view").api.close();
     await game.scenes.get(back)?.view();

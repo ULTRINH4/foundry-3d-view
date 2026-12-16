@@ -11,9 +11,11 @@
 import * as THREE from "../vendor/three/three.module.js";
 import { View3D } from "../scripts/render/view3d.mjs";
 import { createHud } from "../scripts/ui/hud.mjs";
+import { saveTextFile, pickFile } from "../scripts/ui/files.mjs";
 import { createInteraction } from "../scripts/ui/interact.mjs";
 import { modelFromJSON } from "../scripts/core/scene-model.mjs";
 import { getHeight } from "../scripts/core/heights.mjs";
+import { writeHeightFile, readHeightFile, fitHeightMap, heightFileName } from "../scripts/core/height-file.mjs";
 import { tokenModelData } from "../scripts/core/character.mjs";
 import { drawDungeon, drawToken, drawBalcony, drawRug, drawRoof, drawBricks, drawPlanks, drawSpriteSheet } from "./art.mjs";
 import { losVisibilityTest, visibleCells, fogStates, FOG, computeLOS, pointInPolygon } from "../scripts/core/vision.mjs";
@@ -241,6 +243,11 @@ const hud = createHud(overlay, {
   initial: { cutMode: params.get("cut") ?? (params.has("cutaway") ? "cutaway" : "up"), showRoofs: true, cameraMode: params.get("camera") ?? "free" },
   getWalls: () => model.walls.filter((w) => (w.levelIndex ?? 0) === 0),
   onHeightsChanged: (h) => (model.heights = h),
+  onExportHeights: () => saveTextFile(heightFileName(json.name), writeHeightFile(model.heights, { scene: json.name, distance: model.grid.distance, units: "ft" })),
+  onImportHeights: async () => {
+    const picked = await pickFile(".json,application/json");
+    if (picked) hud.applyHeights(fitHeightMap(readHeightFile(await picked.text()), { ...model.grid, units: "ft" }));
+  },
   onToggleMove: () => interaction?.toggleMoveMode(),
   canMove: false,
   onToggleAssets: () => assets?.toggle(),
@@ -465,6 +472,42 @@ async function runSelfTest() {
   r.brushPaints9 = model.heights.data.filter((v, i) => v !== h0.data[i]).length === 9;
   hud.button("undo").click();
   r.undoRestores = model.heights.data.every((v, i) => v === h0.data[i]);
+  // the same heights as a file: out with Export, in with Import, as one step of Undo. The browser's
+  // own windows are played here: a download is caught, a file is handed over (or the window closed)
+  {
+    const link = HTMLAnchorElement.prototype, field = HTMLInputElement.prototype;
+    let saved = null, asked = null, offered = null;
+    link.click = function () {
+      saved = { name: this.download, href: this.href };
+    };
+    field.click = function () {
+      asked = this.accept;
+      const box = new DataTransfer();
+      if (offered) box.items.add(offered);
+      this.files = box.files;
+      this.dispatchEvent(new Event(offered ? "change" : "cancel"));
+    };
+    const importFile = async (f) => {
+      offered = f;
+      hud.button("importHeights").click();
+      await new Promise((ok) => setTimeout(ok, 50));
+    };
+    const same = () => model.heights.data.every((v, i) => v === h0.data[i]);
+    hud.button("exportHeights").click();
+    const drawing = JSON.parse(await fetch(saved.href).then((x) => x.text()));
+    r.heightsExported = saved.name === "sample-dungeon-heights.json" && drawing.heights.length === model.grid.rows && drawing.heights.flat().every((v, i) => v === h0.data[i]);
+    drawing.heights[9][11] += 7.5;
+    await importFile(new File([JSON.stringify(drawing)], "by-hand.json"));
+    r.heightsImported = asked.includes(".json") && getHeight(model.heights, 11, 9) === getHeight(h0, 11, 9) + 7.5
+      && model.heights.data.filter((v, i) => v !== h0.data[i]).length === 1 && view.terrainYAt(model.grid.sceneX + 1150, model.grid.sceneY + 950) === getHeight(model.heights, 11, 9) / model.grid.distance;
+    hud.button("undo").click();
+    r.importIsOneUndoStep = same();
+    const steps = hud.history.size;
+    await importFile(null);
+    r.importGivenUp = same() && hud.history.size === steps;
+    delete link.click;
+    delete field.click;
+  }
   hud.setBrush(1);
   hud.button("painting").click();
   hud.button("topDown").click();
@@ -1565,7 +1608,7 @@ async function runSelfTest() {
     r.gmDrawerFolded = !shown("painting");
     hud.button("gm").click();
     r.gmDrawerOpens = shown("painting") && shown("undo") && hud.button("painting").closest(".f3d-strip") === strip && strip.nextElementSibling.nextElementSibling === bar;
-    r.buildButtonsNamed = ["assets", "painting", "autoOutside", "autoRooms", "clear"].every((k) => named(hud.button(k))) && !named(hud.button("undo"));
+    r.buildButtonsNamed = ["assets", "painting", "autoOutside", "autoRooms", "clear", "importHeights", "exportHeights"].every((k) => named(hud.button(k))) && !named(hud.button("undo"));
     hud.button("gm").click();
     hud.button("painting").click();
     r.gmDrawerStaysWhilePainting = shown("painting");

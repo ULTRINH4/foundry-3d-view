@@ -44,7 +44,7 @@ O botão **?** lista todos os atalhos, e a engrenagem abre as configurações. S
   - a opção **Abrir em 3D para os jogadores**, na configuração da cena (seção **Visão 3D**), abre a visão para cada jogador que chega àquela cena.
 
   O jogador pode fechar a visão quando quiser. Quem preferir decidir sempre sozinho desliga **Deixar o Mestre abrir a visão 3D para mim** em **Configurar Visão 3D › Câmera**.
-- **Alturas do terreno.** Abra as **Ferramentas do mestre** (chave inglesa): a faixa **Construir** aparece acima da barra. Escolha **Alturas**: o clique eleva um quadrado; o botão direito, ou Shift+clique, rebaixa. **Desfazer** é Ctrl+Z.
+- **Alturas do terreno.** Abra as **Ferramentas do mestre** (chave inglesa): a faixa **Construir** aparece acima da barra. Escolha **Alturas**: o clique eleva um quadrado; o botão direito, ou Shift+clique, rebaixa. **Desfazer** é Ctrl+Z. **Exportar** e **Importar** guardam e trazem as alturas em um arquivo: veja [Alturas em um arquivo](#alturas-em-um-arquivo-json).
 - **Aparência da cena.** Na configuração da cena, a seção **Visão 3D** tem os temas de ambientação (Masmorra, Taverna, Castelo, Caverna, Vila, Mansão, Nave sci-fi). Um clique define paredes, portas, janelas, céu e poeira.
 - **Texturas e alturas por parede.** A ficha de configuração de cada parede tem os campos **Textura 3D** e **Altura 3D** (0,5 é uma meia parede). Para mudar várias de uma vez, selecione as paredes e use o botão do rolo de pintura nos controles de parede.
 - **Objetos 3D.** Na faixa **Construir**, o botão **Objetos** abre 33 objetos prontos (árvores, móveis, barris, fogueira…). Escolha um e clique nos quadrados. Com um objeto selecionado: **R** gira, **+ / −** muda o tamanho, **Delete** apaga.
@@ -61,6 +61,36 @@ Cada token pode mostrar no 3D a **imagem do token** ou o **retrato do personagem
 - **Nos tokens novos de um personagem:** use o campo **Imagem no 3D** na ficha do **token protótipo**.
 
 Se você trocar o retrato na ficha do personagem, o 3D acompanha na hora. Personagem sem retrato usa a imagem do token.
+
+## Alturas em um arquivo (.json)
+
+Na faixa **Construir**, **Exportar** baixa as alturas pintadas na cena, e **Importar** aplica na cena as alturas de um arquivo. Serve para guardar uma cópia, levar as alturas para outra cena ou outro mundo, ou fazê-las em um editor de texto ou em outro programa.
+
+O arquivo é um desenho do mapa: cada linha é uma fileira de quadrados, de cima para baixo.
+
+```json
+{
+  "type": "foundry-3d-view/heights",
+  "version": 1,
+  "scene": "Fortaleza",
+  "cols": 4,
+  "rows": 3,
+  "distance": 1.5,
+  "units": "m",
+  "heights": [
+    [1.5, 1.5, 1.5, 1.5],
+    [1.5,   0,   0, 1.5],
+    [1.5, 1.5,   3,   3]
+  ]
+}
+```
+
+- **Para criar um arquivo à mão, basta o `heights`.** Quadrado sem altura é `0` ou `null`, e nada fica abaixo de 0. Use ponto nos decimais (`1.5`). Exportar uma cena ainda plana dá um arquivo do tamanho certo, pronto para preencher.
+- **Unidade de medida:** as alturas estão em `units`, e `distance` diz quanto mede um quadrado. Se a cena usar outra unidade, a conversão é por quadrados: 10 ft em uma grade de 5 ft viram 3 m em uma grade de 1,5 m.
+- **Arquivo de outro tamanho:** o módulo pergunta se quer **Esticar** (o mapa do arquivo cobre a cena inteira) ou **Manter o tamanho** (quadrado por quadrado, a partir do canto superior esquerdo).
+- **Nada se perde sem querer:** ele pergunta antes de substituir alturas já pintadas, e o botão **Desfazer** traz as anteriores de volta.
+- **Também aceita** uma cena exportada pelo próprio Foundry (*Exportar dados*), se ela tiver alturas pintadas.
+- Se o arquivo tiver um erro, nada muda e o aviso diz qual é e em que linha está.
 
 ## Usar um personagem 3D (Tripo, Meshy, Blender…)
 

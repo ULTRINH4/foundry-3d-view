@@ -29,6 +29,8 @@ const PANEL_TOP = 64; // px from the top of the view where the side panels may s
  * @param {string} o.unitLabel                 e.g. "ft"
  * @param {()=>object[]} o.getWalls            current wallData()[]
  * @param {(heights:object)=>void} o.onHeightsChanged
+ * @param {()=>void} o.onImportHeights         GM: ask for a height file (it comes back through applyHeights)
+ * @param {()=>void} o.onExportHeights         GM: save the heights as a file
  * @param {{id:string,name:string}[]} [o.levels]  scene levels (shown as a picker when > 1)
  * @param {number|null} [o.viewedLevelIndex]      level the picker starts at (v14 viewed level)
  * @param {(settings:{cutMode:string, showRoofs:boolean, cameraMode:string})=>void} [o.onViewSettings]
@@ -349,6 +351,7 @@ export function createHud(root, o) {
   let strip = null;
   let hint = null;
   let brush = null;
+  let applyHeights = null;
   const cleanup = []; // what destroy() has to undo
   if (o.isGM) {
     // The building tools stay folded away until asked for (or while one of them is in use).
@@ -378,7 +381,7 @@ export function createHud(root, o) {
       relayout();
     }, { key: "painting", cls: "f3d-text", text: t("F3D.HUD.Short.Heights") });
     setOn(paintBtn, false);
-    const apply = (map) => {
+    applyHeights = (map) => {
       history.push(view.getHeights());
       view.setHeights(map);
       o.onHeightsChanged(view.getHeights());
@@ -391,7 +394,7 @@ export function createHud(root, o) {
       o.onHeightsChanged(view.getHeights());
       undoBtn.disabled = history.size === 0;
     };
-    const auto = (mode) => apply(autoHeightsFromWalls(o.getWalls(), view.grid, { mode, step: o.step }));
+    const auto = (mode) => applyHeights(autoHeightsFromWalls(o.getWalls(), view.grid, { mode, step: o.step }));
     const brushLabel = el("span", "f3d-field");
     brushLabel.textContent = t("F3D.HUD.Brush");
     brushLabel.setAttribute("aria-hidden", "true");
@@ -423,8 +426,11 @@ export function createHud(root, o) {
       button("flatten", t("F3D.HUD.Clear"), async () => {
         if (o.confirm && !(await o.confirm(t("F3D.HUD.ClearConfirm")))) return;
         if (destroyed) return;
-        apply(createHeightMap(view.grid.cols, view.grid.rows));
+        applyHeights(createHeightMap(view.grid.cols, view.grid.rows));
       }, { key: "clear", cls: "f3d-text f3d-danger" }),
+      divider(),
+      button("importHeights", t("F3D.HUD.ImportHeights"), () => o.onImportHeights(), { key: "importHeights", cls: "f3d-text", text: t("F3D.HUD.Short.ImportHeights") }),
+      button("exportHeights", t("F3D.HUD.ExportHeights"), () => o.onExportHeights(), { key: "exportHeights", cls: "f3d-text", text: t("F3D.HUD.Short.ExportHeights") }),
     );
     hint = el("div", "f3d-hint");
     hint.textContent = t("F3D.HUD.PaintHint");
@@ -445,7 +451,7 @@ export function createHud(root, o) {
       const cell = view.pickCell(ev.clientX, ev.clientY);
       if (!cell) return;
       const delta = btn === 2 || ev.shiftKey ? -o.step : o.step;
-      apply(bumpBrush(view.getHeights(), cell.col, cell.row, state.brush, delta, { min: 0 }));
+      applyHeights(bumpBrush(view.getHeights(), cell.col, cell.row, state.brush, delta, { min: 0 }));
       view.highlightCell(cell);
     };
     const onMove = (ev) => {
@@ -706,6 +712,8 @@ export function createHud(root, o) {
     cycleWalls,
     /** Height brush: 1, 3 or 5 squares wide. */
     setBrush,
+    /** GM: replace the painted heights, as one step of Undo (null for a player). */
+    applyHeights,
     /** Visible levels: "all", or the index of the highest one shown. */
     setLevel,
     /** Follow the camera mode chosen elsewhere (the settings window). */

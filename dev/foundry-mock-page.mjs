@@ -158,7 +158,7 @@ async function run() {
     // GM: paint heights, saved to scene flags and reapplied from the hook
     let h = createHeightMap(view.grid.cols, view.grid.rows);
     h = setHeight(h, 10, 10, 5);
-    ctrl._queueSaveHeights(h);
+    ctrl._queueSaveHeights(canvas.scene, h);
     ctrl._flushHeights();
     await wait(20);
     r.heightsSavedToFlags = canvas.scene.flags["foundry-3d-view"].heights.data[10 * view.grid.cols + 10] === 5;
